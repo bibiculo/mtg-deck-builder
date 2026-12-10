@@ -11,6 +11,13 @@ import { CommanderPage } from './pages/CommanderPage'
 import { ImproveDeckPage } from './pages/ImproveDeckPage'
 import { RecommendationsPage } from './pages/RecommendationsPage'
 import { DeckEditorPage, DecksPage } from './pages/DecksPage'
+import { CheckPurchasePage } from './pages/CheckPurchasePage'
+import { WishlistPage } from './pages/WishlistPage'
+import { CloudPage } from './pages/CloudPage'
+import { ValueChart } from './components/ValueChart'
+import { listHistory, recordValue, today, type ValuePoint } from './lib/history'
+import { listWishes, priceDrops, refreshWishPrices } from './lib/wishlist'
+import { downloadFromGist, findGist, getToken, hasUnsynced, restoreBackup, uploadToGist } from './lib/sync'
 
 // La IA (SDK de Anthropic) se carga solo al abrir esa sección.
 const AiPage = lazy(() => import('./pages/AiPage').then((m) => ({ default: m.AiPage })))
@@ -34,6 +41,8 @@ const NAV = [
   ['mazos', 'Mis mazos'],
   ['mejorar', 'Mejorar un mazo'],
   ['recomendaciones', 'Ideas'],
+  ['compras', 'Comprobar compra'],
+  ['deseos', 'Deseos'],
 ] as const
 
 export default function App() {
@@ -67,6 +76,74 @@ export default function App() {
   const value = useMemo(() => (collection && cards.size ? valueOf(collection.entries, cards) : undefined), [collection, cards])
   const [pricesAt, setPricesAt] = useState(() => localStorage.getItem('prices-at') ?? '')
   const [refreshing, setRefreshing] = useState(false)
+  const [history, setHistory] = useState<ValuePoint[]>(listHistory)
+  const [recordPending, setRecordPending] = useState(false)
+  const [wishDrops, setWishDrops] = useState(() => priceDrops(listWishes()).length)
+  const [cloud, setCloud] = useState<'' | 'subiendo' | 'ok' | 'error'>('')
+  const [cloudNote, setCloudNote] = useState<string | null>(null)
+
+  // Historial: un punto cada vez que se actualizan los precios (uno por día).
+  useEffect(() => {
+    if (!value || progress || !pricesAt) return
+    if (!recordPending && history.length > 0) return
+    if (missingIds.length > 0) return
+    setHistory(recordValue({ date: today(), current: value.current, paid: value.paid }))
+    setRecordPending(false)
+  }, [value, progress, pricesAt, recordPending, history.length, missingIds.length])
+
+  // Lista de deseos: aviso de bajadas y revisión de precios una vez al día.
+  useEffect(() => {
+    const on = () => setWishDrops(priceDrops(listWishes()).length)
+    window.addEventListener('wishlist-change', on)
+    const last = localStorage.getItem('wishlist-checked')
+    if (listWishes().length && (!last || Date.now() - new Date(last).getTime() > 20 * 3600 * 1000))
+      refreshWishPrices(fetchCardsById).catch(() => undefined)
+    return () => window.removeEventListener('wishlist-change', on)
+  }, [])
+
+  // Nube: al abrir, trae la copia si es más nueva; y sube sola tras cada cambio.
+  useEffect(() => {
+    const token = getToken()
+    if (!token) return
+    findGist(token)
+      .then(async (g) => {
+        if (!g) return
+        const synced = localStorage.getItem('sync-at') ?? ''
+        if (new Date(g.updated_at).getTime() - new Date(synced || 0).getTime() < 60_000) return
+        if (hasUnsynced() && synced) {
+          setCloudNote('Hay una copia más nueva en la nube y también cambios aquí sin subir. Elige qué hacer en ☁ Nube.')
+          return
+        }
+        const b = await downloadFromGist(token)
+        if (!b) return
+        const c = await restoreBackup(b)
+        if (c) setCollection(c)
+        setHistory(listHistory())
+        setPricesAt(localStorage.getItem('prices-at') ?? '')
+        setCloudNote(`He traído tu última copia de la nube (${new Date(b.savedAt).toLocaleString('es-ES')}).`)
+      })
+      .catch(() => setCloud('error'))
+  }, [])
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const on = () => {
+      if (!getToken()) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!hasUnsynced()) return
+        setCloud('subiendo')
+        uploadToGist(getToken())
+          .then(() => setCloud('ok'))
+          .catch(() => setCloud('error'))
+      }, 4000)
+    }
+    window.addEventListener('local-change', on)
+    return () => {
+      window.removeEventListener('local-change', on)
+      clearTimeout(timer)
+    }
+  }, [])
   const enriched = cards.size > 0
   const fullyEnriched = enriched && missingIds.length === 0
 
@@ -93,6 +170,7 @@ export default function App() {
     const d = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
     localStorage.setItem('prices-at', d)
     setPricesAt(d)
+    setRecordPending(true)
   }
 
   async function enrich(ids: string[] = missingIds) {
@@ -171,10 +249,14 @@ export default function App() {
             {NAV.map(([path, label]) => (
               <a key={path} href={`#/${path}`} className={(route[0] ?? '') === path || (path === '' && ['comandante', 'comandantes'].includes(route[0])) || (path === 'mazos' && route[0] === 'mazo') ? 'on' : ''}>
                 {label}
+                {path === 'deseos' && wishDrops > 0 && <span className="badge" title="Cartas que han bajado de precio">{wishDrops}↓</span>}
               </a>
             ))}
           </nav>
         )}
+        <a href="#/nube" className={`cloud-link${route[0] === 'nube' ? ' on' : ''}`} title="Guardar en la nube">
+          ☁ Nube{cloud === 'subiendo' ? ' ⟳' : cloud === 'ok' ? ' ✓' : cloud === 'error' ? ' ⚠' : ''}
+        </a>
         <label className="check small" title="Usa las listas de EDHREC de cada comandante cuando estén disponibles">
           <input
             type="checkbox"
@@ -190,6 +272,11 @@ export default function App() {
 
       <main>
         {error && <div className="alert error">{error}</div>}
+        {cloudNote && (
+          <div className="alert info" onClick={() => setCloudNote(null)}>
+            ☁ {cloudNote}
+          </div>
+        )}
         {warnings.length > 0 && (
           <details className="alert warn">
             <summary>{warnings.length} avisos al importar</summary>
@@ -203,12 +290,25 @@ export default function App() {
 
         {loading ? (
           <p className="muted">Cargando…</p>
+        ) : route[0] === 'nube' ? (
+          <CloudPage
+            hasCollection={!!collection}
+            onRestored={(c) => {
+              if (c) setCollection(c)
+              setHistory(listHistory())
+              setPricesAt(localStorage.getItem('prices-at') ?? '')
+              setWishDrops(priceDrops(listWishes()).length)
+            }}
+          />
         ) : !collection ? (
           <>
             <p className="intro">
               Importa tu colección de Magic y descubre qué comandantes puedes montar con lo que ya tienes.
             </p>
             <Importer onFile={handleFile} busy={busy} />
+            <p className="muted center">
+              ¿Ya la guardaste en la nube desde otro dispositivo? <a href="#/nube">☁ Traerla de la nube</a>
+            </p>
           </>
         ) : (
           <>
@@ -229,8 +329,13 @@ export default function App() {
                     Actualizando precios… {progress.done.toLocaleString('es-ES')} / {progress.total.toLocaleString('es-ES')}
                   </p>
                 )}
+                {history.length > 0 && <ValueChart history={history} />}
                 <CollectionView cards={owned} prices={cards} binders={binders} enriched={enriched} currency={stats?.currency ?? 'EUR'} />
               </>
+            ) : route[0] === 'compras' ? (
+              <CheckPurchasePage owned={owned} />
+            ) : route[0] === 'deseos' ? (
+              <WishlistPage owned={owned} />
             ) : !fullyEnriched ? (
               <p className="muted">Para esta sección necesitamos antes los datos de Scryfall de todas tus cartas.</p>
             ) : route[0] === 'comandante' && route[1] ? (
@@ -240,7 +345,7 @@ export default function App() {
                 <AiPage key={route[1] ?? ''} owned={owned} cards={cards} initialCommanderId={route[1]} useEdhrec={useEdhrec} />
               </Suspense>
             ) : route[0] === 'mazos' ? (
-              <DecksPage />
+              <DecksPage owned={owned} />
             ) : route[0] === 'mazo' && route[1] ? (
               <DeckEditorPage key={route[1]} id={route[1]} owned={owned} />
             ) : route[0] === 'mejorar' ? (
