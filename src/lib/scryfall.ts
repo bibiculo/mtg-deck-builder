@@ -4,8 +4,11 @@ import { getCachedQuery, putCachedQuery } from './storage'
 const API = 'https://api.scryfall.com'
 /** Scryfall admite hasta 75 identificadores por petición a /cards/collection. */
 const BATCH_SIZE = 75
-/** Scryfall pide 50–100 ms entre peticiones. */
-const DELAY_MS = 120
+/**
+ * Scryfall limita /cards/search y /cards/collection a 2 peticiones por segundo. Si se pasa, responde 429
+ * sin cabeceras CORS (el navegador lo ve como "Failed to fetch") y bloquea un rato.
+ */
+const DELAY_MS = 550
 /** Las búsquedas se guardan una semana. */
 const QUERY_TTL_MS = 7 * 24 * 3600 * 1000
 
@@ -56,6 +59,22 @@ export function toCardData(c: ScryfallCard): CardData {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** fetch con reintentos: si Scryfall corta (red o 429), espera cada vez más y vuelve a probar. */
+async function fetchRetry(fetchImpl: typeof fetch, url: string, init?: RequestInit): Promise<Response> {
+  const waits = fetchImpl === fetch ? [2000, 5000, 15000, 30000] : [0, 0]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetchImpl(url, init)
+      if (res.status !== 429 && res.status < 500) return res
+      if (attempt >= waits.length) return res
+    } catch (e) {
+      if (attempt >= waits.length)
+        throw new Error('No se pudo conectar con Scryfall (puede que nos haya pedido ir más despacio). Espera un minuto y vuelve a intentarlo: lo ya descargado se conserva.', { cause: e })
+    }
+    await sleep(waits[attempt])
+  }
+}
+
 /** Cola sencilla para no pasar del ritmo que pide Scryfall aunque haya varias pantallas pidiendo datos. */
 let lastRequest = 0
 async function throttle() {
@@ -68,7 +87,7 @@ type Identifier = { id: string } | { name: string }
 
 async function fetchCollection(
   identifiers: Identifier[],
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (done: number, total: number, batch: CardData[]) => void,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ cards: CardData[]; notFound: Identifier[] }> {
   const cards: CardData[] = []
@@ -76,16 +95,17 @@ async function fetchCollection(
   for (let i = 0; i < identifiers.length; i += BATCH_SIZE) {
     const batch = identifiers.slice(i, i + BATCH_SIZE)
     if (i > 0 || fetchImpl === fetch) await throttle()
-    const res = await fetchImpl(`${API}/cards/collection`, {
+    const res = await fetchRetry(fetchImpl, `${API}/cards/collection`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ identifiers: batch }),
     })
     if (!res.ok) throw new Error(`Scryfall respondió ${res.status} al pedir datos de cartas.`)
     const json = await res.json()
-    for (const c of json.data ?? []) cards.push(toCardData(c))
+    const batchCards: CardData[] = (json.data ?? []).map(toCardData)
+    cards.push(...batchCards)
     for (const nf of json.not_found ?? []) notFound.push(nf)
-    onProgress?.(Math.min(i + BATCH_SIZE, identifiers.length), identifiers.length)
+    onProgress?.(Math.min(i + BATCH_SIZE, identifiers.length), identifiers.length, batchCards)
   }
   return { cards, notFound }
 }
@@ -96,7 +116,7 @@ async function fetchCollection(
  */
 export async function fetchCardsById(
   ids: string[],
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (done: number, total: number, batch: CardData[]) => void,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ cards: CardData[]; notFound: string[] }> {
   const unique = [...new Set(ids.filter(Boolean))]
@@ -140,7 +160,7 @@ export async function searchCards(
     `${API}/cards/search?` + new URLSearchParams({ q: query, order, unique: 'cards' }).toString()
   for (let p = 0; p < pages && url; p++) {
     if (fetchImpl === fetch) await throttle()
-    const res: Response = await fetchImpl(url, { headers: { Accept: 'application/json' } })
+    const res: Response = await fetchRetry(fetchImpl, url, { headers: { Accept: 'application/json' } })
     if (res.status === 404) break // Scryfall responde 404 cuando no hay resultados
     if (!res.ok) throw new Error(`Scryfall respondió ${res.status} a la búsqueda.`)
     const json = await res.json()
