@@ -1,13 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { commanderThemes, isBasicLand, normName, ROLE_LABEL, ROLE_TARGET, scoreCard, type Role } from '../lib/analysis'
-import { deleteDeck, getDeck, listDecks, saveDeck, savedDeckToText, type SavedDeck } from '../lib/decks'
+import { deleteDeck, getDeck, listDecks, saveDeck, savedDeckToText, sharedCards, type SavedDeck } from '../lib/decks'
 import { fetchCardsById, fetchCardsByName, searchCards, identityQuery } from '../lib/scryfall'
 import { formatMoney } from '../lib/format'
 import type { CardData, OwnedCard } from '../lib/types'
 import { CardName, ColorPips, Price, Spinner } from '../components/CardBits'
 
-export function DecksPage() {
+function useHave(owned: OwnedCard[]) {
+  return useMemo(() => {
+    const m = new Map(owned.map((o) => [normName(o.name), o.quantity]))
+    return (name: string) => m.get(normName(name)) ?? 0
+  }, [owned])
+}
+
+export function DecksPage({ owned }: { owned: OwnedCard[] }) {
   const [decks, setDecks] = useState(listDecks())
+  const have = useHave(owned)
+  const shared = useMemo(() => sharedCards(decks, have), [decks, have])
+  const short = shared.filter((s) => s.short)
   return (
     <section>
       <h2>Mis mazos</h2>
@@ -50,6 +60,44 @@ export function DecksPage() {
           </tbody>
         </table>
       )}
+
+      {shared.length > 0 && (
+        <div className="shared">
+          <h3>Cartas en varios mazos a la vez</h3>
+          <p className={short.length ? 'alert warn' : 'muted'}>
+            {short.length
+              ? `⚠ ${short.length} ${short.length === 1 ? 'carta está' : 'cartas están'} en más mazos de los que te llegan las copias: para jugarlos a la vez tendrías que moverlas de un mazo a otro o comprar otra.`
+              : `${shared.length} ${shared.length === 1 ? 'carta está' : 'cartas están'} en varios mazos, pero tienes copias suficientes para todos.`}
+          </p>
+          <table className="cards">
+            <thead>
+              <tr>
+                <th>Carta</th>
+                <th>Mazos</th>
+                <th className="num">Copias que tienes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shared.map((s) => (
+                <tr key={s.name} className={s.short ? 'row-missing' : ''}>
+                  <td>
+                    {s.name} {s.short && <span className="tag tag-warn">faltan {s.decks.length - s.have}</span>}
+                  </td>
+                  <td>
+                    {s.decks.map((d, i) => (
+                      <span key={d.id}>
+                        {i > 0 && ', '}
+                        <a href={`#/mazo/${d.id}`}>{d.name}</a>
+                      </span>
+                    ))}
+                  </td>
+                  <td className="num">{s.have}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }
@@ -64,6 +112,14 @@ export function DeckEditorPage({ id, owned }: { id: string; owned: OwnedCard[] }
   const [results, setResults] = useState<CardData[] | null>(null)
   const [copied, setCopied] = useState(false)
   const ownedByName = useMemo(() => new Map(owned.map((o) => [normName(o.name), o])), [owned])
+  const have = useHave(owned)
+  const alsoIn = useMemo(() => {
+    const m = new Map<string, { names: string[]; short: boolean }>()
+    for (const s of sharedCards(listDecks(), have))
+      if (s.decks.some((d) => d.id === id)) m.set(s.name, { names: s.decks.filter((d) => d.id !== id).map((d) => d.name), short: s.short })
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, have, deck])
 
   // Datos de cada carta: de tu colección si la tienes, si no de Scryfall.
   useEffect(() => {
@@ -196,6 +252,11 @@ export function DeckEditorPage({ id, owned }: { id: string; owned: OwnedCard[] }
                         {e.qty > 1 && `${e.qty} `}
                         <CardName card={e.card} name={e.name} />
                         {!e.owned && <span className="tag">no la tienes</span>}
+                        {alsoIn.has(e.name) && (
+                          <span className={`tag${alsoIn.get(e.name)!.short ? ' tag-warn' : ''}`} title={alsoIn.get(e.name)!.short ? 'No tienes copias para todos los mazos a la vez' : 'Tienes copias suficientes'}>
+                            también en {alsoIn.get(e.name)!.names.join(', ')}
+                          </span>
+                        )}
                       </span>
                       <button
                         className="icon"

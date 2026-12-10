@@ -1,4 +1,5 @@
 import type { CardData, CollectionEntry } from './types'
+import { markChanged } from './local'
 
 /** Guardamos todo en IndexedDB del navegador: la colección y la caché de Scryfall. */
 const DB_NAME = 'mtg-deck-builder'
@@ -37,6 +38,7 @@ export async function saveCollection(c: SavedCollection): Promise<void> {
   const tx = db.transaction('kv', 'readwrite')
   tx.objectStore('kv').put(c, 'collection')
   await done(tx)
+  markChanged()
 }
 
 export async function loadCollection(): Promise<SavedCollection | null> {

@@ -6,6 +6,7 @@ import { edhrecSlug } from '../lib/edhrec'
 import { saveDeck } from '../lib/decks'
 import { formatMoney } from '../lib/format'
 import type { CardData, OwnedCard } from '../lib/types'
+import { WishButton } from '../components/WishButton'
 import { CardName, Price, ScoreBadge, Spinner } from '../components/CardBits'
 import { artCrop, Identity, identityGradient, ManaCost } from '../components/Mana'
 import { CommanderSearch } from '../components/CommanderSearch'
@@ -338,6 +339,7 @@ Dime cómo se juega el mazo, qué 10 cambios harías priorizando las cartas que 
                         <span className="small">{m.reasons[0] ?? m.why}</span>
                         <span className="upgrade-row">
                           <Price card={m.card} />
+                          <WishButton card={m.card} />
                           <button className={on ? 'primary' : ''} onClick={() => setAdded(on ? added.filter((n) => n !== m.card.name) : [...added, m.card.name])}>
                             {on ? '✓ En el mazo' : '+ Añadir'}
                           </button>
