@@ -91,14 +91,15 @@ export default function App() {
     setError(null)
     setProgress({ done: 0, total: missingIds.length })
     try {
-      const { cards: fetched, notFound } = await fetchCardsById(missingIds, (done, total) =>
-        setProgress({ done, total }),
-      )
-      await saveCards(fetched)
-      setCards((prev) => {
-        const next = new Map(prev)
-        for (const c of fetched) next.set(c.id, c)
-        return next
+      // Guardamos cada lote al llegar: si Scryfall corta a mitad, no se pierde lo descargado.
+      const { notFound } = await fetchCardsById(missingIds, (done, total, batch) => {
+        setProgress({ done, total })
+        saveCards(batch).catch(() => undefined)
+        setCards((prev) => {
+          const next = new Map(prev)
+          for (const c of batch) next.set(c.id, c)
+          return next
+        })
       })
       if (notFound.length) setWarnings([`Scryfall no encontró ${notFound.length} cartas.`])
     } catch (e) {
