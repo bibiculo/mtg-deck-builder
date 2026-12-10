@@ -2,7 +2,8 @@ name: Publicar en GitHub Pages
 
 on:
   push:
-    branches: [main, claude/project-thread-5992zm]
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -30,6 +31,8 @@ jobs:
         with:
           path: dist
   deploy:
+    # Solo se publica desde main; en los PR solo se comprueba que compila y pasan las pruebas.
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:
