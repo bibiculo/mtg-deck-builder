@@ -94,6 +94,44 @@ export function groupByName(
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** Precio actual (Scryfall, EUR) de una copia según su acabado. null si no hay precio. */
+export function currentPrice(e: CollectionEntry, card?: CardData): number | null {
+  if (!card) return null
+  if (e.finish === 'normal') return card.priceEur ?? card.priceEurFoil
+  // foil y etched: Scryfall solo da eur_foil; si no hay, usamos el normal.
+  return card.priceEurFoil ?? card.priceEur
+}
+
+export interface ValueSummary {
+  /** Lo que pagaste, según el precio de compra de ManaBox. */
+  paid: number
+  /** Valor hoy, con los precios de Scryfall. Solo cuenta las copias con precio en ambos lados para la diferencia. */
+  current: number
+  /** Diferencia (actual − pagado) sobre las copias que tienen ambos precios. */
+  change: number
+  changeBase: number
+  /** Copias sin precio actual en Scryfall. */
+  unpriced: number
+}
+
+export function valueOf(entries: CollectionEntry[], cards: Map<string, CardData>): ValueSummary {
+  let paid = 0, current = 0, change = 0, changeBase = 0, unpriced = 0
+  for (const e of entries) {
+    const now = currentPrice(e, cards.get(e.scryfallId))
+    paid += (e.purchasePrice ?? 0) * e.quantity
+    if (now == null) {
+      unpriced += e.quantity
+      continue
+    }
+    current += now * e.quantity
+    if (e.purchasePrice != null) {
+      change += (now - e.purchasePrice) * e.quantity
+      changeBase += e.purchasePrice * e.quantity
+    }
+  }
+  return { paid, current, change, changeBase, unpriced }
+}
+
 export interface CollectionStats {
   totalCards: number
   uniqueNames: number

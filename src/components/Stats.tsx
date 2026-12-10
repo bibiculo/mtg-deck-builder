@@ -1,8 +1,21 @@
-import type { CollectionStats } from '../lib/manabox'
+import type { CollectionStats, ValueSummary } from '../lib/manabox'
 import { formatMoney } from '../lib/format'
 
 
-export function Stats({ stats }: { stats: CollectionStats }) {
+export function Change({ value, base }: { value: number; base: number }) {
+  if (!base) return null
+  const pct = (value / base) * 100
+  const cls = value > 0.005 ? 'up' : value < -0.005 ? 'down' : ''
+  return (
+    <span className={`change ${cls}`}>
+      {value > 0 ? '▲ +' : value < 0 ? '▼ ' : ''}
+      {formatMoney(value)} ({pct > 0 ? '+' : ''}
+      {pct.toFixed(1)} %)
+    </span>
+  )
+}
+
+export function Stats({ stats, value, pricesAt, onRefresh, refreshing }: { stats: CollectionStats; value?: ValueSummary; pricesAt?: string; onRefresh?: () => void; refreshing?: boolean }) {
   const n = (v: number) => v.toLocaleString('es-ES')
   return (
     <div className="stats">
@@ -18,10 +31,27 @@ export function Stats({ stats }: { stats: CollectionStats }) {
         <span className="stat-value">{n(stats.uniquePrintings)}</span>
         <span className="stat-label">impresiones distintas</span>
       </div>
-      <div className="stat">
-        <span className="stat-value">{formatMoney(stats.purchaseValue, stats.currency)}</span>
-        <span className="stat-label">valor según ManaBox</span>
-      </div>
+      {value && value.current > 0 ? (
+        <div className="stat value">
+          <span className="stat-value">{formatMoney(value.current)}</span>
+          <span className="stat-label">valor actual (Scryfall{pricesAt ? `, ${pricesAt}` : ''})</span>
+          <Change value={value.change} base={value.changeBase} />
+          <span className="stat-label">
+            pagaste {formatMoney(value.paid)} según ManaBox
+            {value.unpriced > 0 && ` · ${value.unpriced} copias sin precio`}
+          </span>
+          {onRefresh && (
+            <button className="small" onClick={onRefresh} disabled={refreshing}>
+              {refreshing ? 'Actualizando…' : 'Actualizar precios'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="stat">
+          <span className="stat-value">{formatMoney(stats.purchaseValue, stats.currency)}</span>
+          <span className="stat-label">precio de compra (ManaBox)</span>
+        </div>
+      )}
       <div className="stat binders">
         {stats.byBinder.map((b) => (
           <span key={b.name} className="chip">

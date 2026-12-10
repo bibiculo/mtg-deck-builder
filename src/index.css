@@ -121,6 +121,13 @@ details.alert { display: block; }
 .stat-label { color: var(--muted); font-size: 0.85rem; }
 .stat.binders { flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1; }
 .stat.binders .stat-label { width: 100%; order: -1; }
+.stat.value { gap: 3px; min-width: 220px; }
+.stat.value .change { font-size: 1.05rem; font-weight: 700; }
+.stat.value button { align-self: flex-start; margin-top: 6px; padding: 4px 10px; font-size: 0.85rem; }
+.change { white-space: nowrap; color: var(--muted); }
+.change.up { color: var(--ok); }
+.change.down { color: var(--bad); }
+.set-select { max-width: 260px; }
 .chip { display: inline-block; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .filters input[type='search'] { flex: 1; min-width: 220px; }
