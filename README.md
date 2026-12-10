@@ -19,6 +19,28 @@ Importas tu colección y la web te dice qué puedes construir con lo que ya tien
 - [Scryfall API](https://scryfall.com/docs/api): datos de cartas, imágenes, identidad de color y precios.
 - Datos de popularidad y sinergias tipo EDHREC (pendiente de decidir cómo obtenerlos respetando sus condiciones de uso).
 
+## Cómo arrancarla
+
+Necesitas [Node.js](https://nodejs.org) 20 o superior.
+
+```bash
+npm install
+npm run dev      # abre http://localhost:5173
+npm test         # pruebas
+npm run build    # versión de producción en dist/
+```
+
+Para probar el importador con tu propia exportación: `MANABOX_CSV=/ruta/ManaBox_Collection.csv npm test`.
+
 ## Estado
 
-Proyecto recién creado. Todavía no hay código de la aplicación.
+Primera versión:
+
+- Importar la exportación **CSV** de ManaBox (arrastrar o elegir archivo). Todo se procesa y se guarda en tu navegador (IndexedDB); no hay servidor.
+- Resumen: cartas totales, distintas, valor según ManaBox y carpetas.
+- Vista de colección agrupada por carta, con búsqueda, filtros (carpeta, rareza, foil) y orden.
+- Botón para descargar datos de **Scryfall** (imagen, tipo, identidad de color, ranking EDHREC y si puede ser comandante). Con eso se activan el filtro por colores, «Solo posibles comandantes» y la vista de imágenes.
+
+## Tecnología
+
+React + TypeScript + Vite, sin backend. `src/lib/manabox.ts` lee el CSV, `src/lib/scryfall.ts` habla con Scryfall y `src/lib/storage.ts` guarda en IndexedDB.

@@ -1,0 +1,72 @@
+import type { CardData, CollectionEntry } from './types'
+
+/** Guardamos todo en IndexedDB del navegador: la colección y la caché de Scryfall. */
+const DB_NAME = 'mtg-deck-builder'
+const DB_VERSION = 1
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv')
+      if (!db.objectStoreNames.contains('cards')) db.createObjectStore('cards', { keyPath: 'id' })
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+function done(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
+export interface SavedCollection {
+  entries: CollectionEntry[]
+  fileName: string
+  importedAt: string
+}
+
+export async function saveCollection(c: SavedCollection): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction('kv', 'readwrite')
+  tx.objectStore('kv').put(c, 'collection')
+  await done(tx)
+}
+
+export async function loadCollection(): Promise<SavedCollection | null> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('kv').objectStore('kv').get('collection')
+    req.onsuccess = () => resolve((req.result as SavedCollection) ?? null)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+export async function clearCollection(): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction('kv', 'readwrite')
+  tx.objectStore('kv').delete('collection')
+  await done(tx)
+}
+
+export async function saveCards(cards: CardData[]): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction('cards', 'readwrite')
+  const store = tx.objectStore('cards')
+  for (const c of cards) store.put(c)
+  await done(tx)
+}
+
+export async function loadCards(): Promise<Map<string, CardData>> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('cards').objectStore('cards').getAll()
+    req.onsuccess = () => resolve(new Map((req.result as CardData[]).map((c) => [c.id, c])))
+    req.onerror = () => reject(req.error)
+  })
+}
