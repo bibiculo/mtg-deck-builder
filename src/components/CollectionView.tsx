@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import type { OwnedCard } from '../lib/types'
+import type { CardData, CollectionEntry, OwnedCard } from '../lib/types'
 import { formatMoney } from '../lib/format'
+import { currentPrice } from '../lib/manabox'
 
 const COLORS = [
   { key: 'W', label: 'Blanco' },
@@ -21,30 +22,76 @@ const RARITY_LABEL: Record<string, string> = {
 
 const PAGE_SIZE = 60
 
-type SortKey = 'name' | 'quantity' | 'price' | 'edhrec'
+type SortKey = 'name' | 'quantity' | 'price' | 'value' | 'gain' | 'gainPct' | 'loss' | 'edhrec'
 
-function unitPrice(c: OwnedCard): number {
-  // Precio de compra registrado en ManaBox (media ponderada por copias).
-  let total = 0
-  let qty = 0
-  for (const e of c.entries) {
+interface Row {
+  c: OwnedCard
+  entries: CollectionEntry[]
+  quantity: number
+  /** Precio de compra medio por copia (ManaBox). */
+  paidUnit: number | null
+  /** Precio actual medio por copia (Scryfall, según foil/normal). */
+  nowUnit: number | null
+  /** Valor actual de todas las copias. */
+  nowTotal: number
+  /** Subida/bajada total respecto a lo pagado (solo copias con ambos precios). */
+  change: number
+  changeBase: number
+}
+
+function toRow(c: OwnedCard, entries: CollectionEntry[], prices: Map<string, CardData>): Row {
+  let qty = 0, paid = 0, paidQty = 0, now = 0, nowQty = 0, change = 0, changeBase = 0
+  for (const e of entries) {
+    qty += e.quantity
     if (e.purchasePrice != null) {
-      total += e.purchasePrice * e.quantity
-      qty += e.quantity
+      paid += e.purchasePrice * e.quantity
+      paidQty += e.quantity
+    }
+    const p = currentPrice(e, prices.get(e.scryfallId))
+    if (p != null) {
+      now += p * e.quantity
+      nowQty += e.quantity
+      if (e.purchasePrice != null) {
+        change += (p - e.purchasePrice) * e.quantity
+        changeBase += e.purchasePrice * e.quantity
+      }
     }
   }
-  return qty ? total / qty : 0
+  return {
+    c,
+    entries,
+    quantity: qty,
+    paidUnit: paidQty ? paid / paidQty : null,
+    nowUnit: nowQty ? now / nowQty : null,
+    nowTotal: now,
+    change,
+    changeBase,
+  }
+}
+
+function ChangeCell({ change, base, currency }: { change: number; base: number; currency: string }) {
+  if (!base) return <span className="muted">—</span>
+  const pct = (change / base) * 100
+  const cls = change > 0.005 ? 'up' : change < -0.005 ? 'down' : ''
+  return (
+    <span className={`change ${cls}`} title={`${pct > 0 ? '+' : ''}${pct.toFixed(1)} % respecto a lo que pagaste`}>
+      {change > 0.005 ? '▲ +' : change < -0.005 ? '▼ ' : ''}
+      {formatMoney(change, currency)}
+    </span>
+  )
 }
 
 interface Props {
   cards: OwnedCard[]
+  prices: Map<string, CardData>
   binders: string[]
   enriched: boolean
   currency: string
 }
 
-export function CollectionView({ cards, binders, enriched, currency }: Props) {
+export function CollectionView({ cards, prices, binders, enriched, currency }: Props) {
   const [query, setQuery] = useState('')
+  const [set, setSet] = useState('')
   const [binder, setBinder] = useState('')
   const [rarity, setRarity] = useState('')
   const [foilOnly, setFoilOnly] = useState(false)
@@ -54,9 +101,21 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
   const [view, setView] = useState<'list' | 'grid'>('list')
   const [page, setPage] = useState(0)
 
+  const sets = useMemo(() => {
+    const m = new Map<string, { code: string; name: string; qty: number }>()
+    for (const c of cards)
+      for (const e of c.entries) {
+        const s = m.get(e.setCode) ?? { code: e.setCode, name: e.setName || e.setCode.toUpperCase(), qty: 0 }
+        s.qty += e.quantity
+        m.set(e.setCode, s)
+      }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  }, [cards])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = cards.filter((c) => {
+      if (set && !c.entries.some((e) => e.setCode === set)) return false
       if (q && !c.name.toLowerCase().includes(q) && !c.card?.typeLine.toLowerCase().includes(q)) return false
       if (binder && !c.binders.includes(binder)) return false
       if (rarity && c.rarity !== rarity) return false
@@ -69,13 +128,31 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
       }
       return true
     })
-    const sorted = [...list]
-    if (sort === 'quantity') sorted.sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name))
-    if (sort === 'price') sorted.sort((a, b) => unitPrice(b) - unitPrice(a))
+    // Con una edición elegida, cantidades y precios cuentan solo las copias de esa edición.
+    const sorted = list.map((c) => toRow(c, set ? c.entries.filter((e) => e.setCode === set) : c.entries, prices))
+    const pct = (r: Row) => (r.changeBase ? r.change / r.changeBase : -Infinity)
+    if (sort === 'quantity') sorted.sort((a, b) => b.quantity - a.quantity || a.c.name.localeCompare(b.c.name))
+    if (sort === 'price') sorted.sort((a, b) => (b.paidUnit ?? 0) - (a.paidUnit ?? 0))
+    if (sort === 'value') sorted.sort((a, b) => b.nowTotal - a.nowTotal)
+    if (sort === 'gain') sorted.sort((a, b) => b.change - a.change)
+    if (sort === 'gainPct') sorted.sort((a, b) => pct(b) - pct(a) || b.change - a.change)
+    if (sort === 'loss') sorted.sort((a, b) => a.change - b.change)
     if (sort === 'edhrec')
-      sorted.sort((a, b) => (a.card?.edhrecRank ?? Infinity) - (b.card?.edhrecRank ?? Infinity))
+      sorted.sort((a, b) => (a.c.card?.edhrecRank ?? Infinity) - (b.c.card?.edhrecRank ?? Infinity))
     return sorted
-  }, [cards, query, binder, rarity, foilOnly, colors, commandersOnly, sort])
+  }, [cards, prices, set, query, binder, rarity, foilOnly, colors, commandersOnly, sort])
+
+  const totals = useMemo(() => {
+    let now = 0, change = 0, base = 0, qty = 0
+    for (const r of filtered) {
+      now += r.nowTotal
+      change += r.change
+      base += r.changeBase
+      qty += r.quantity
+    }
+    return { now, change, base, qty }
+  }, [filtered])
+  const hasPrices = enriched && totals.now > 0
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const current = Math.min(page, pages - 1)
@@ -102,6 +179,14 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
             </option>
           ))}
         </select>
+        <select value={set} onChange={(e) => reset(setSet)(e.target.value)} className="set-select">
+          <option value="">Todas las ediciones ({sets.length})</option>
+          {sets.map((s) => (
+            <option key={s.code} value={s.code}>
+              {s.name} ({s.code.toUpperCase()}) · {s.qty}
+            </option>
+          ))}
+        </select>
         <select value={rarity} onChange={(e) => reset(setRarity)(e.target.value)}>
           <option value="">Todas las rarezas</option>
           {Object.entries(RARITY_LABEL).map(([k, v]) => (
@@ -113,7 +198,11 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
         <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
           <option value="name">Ordenar: nombre</option>
           <option value="quantity">Ordenar: copias</option>
-          <option value="price">Ordenar: precio</option>
+          <option value="value" disabled={!enriched}>Ordenar: valor actual</option>
+          <option value="gain" disabled={!enriched}>Ordenar: lo que más ha subido (€)</option>
+          <option value="gainPct" disabled={!enriched}>Ordenar: lo que más ha subido (%)</option>
+          <option value="loss" disabled={!enriched}>Ordenar: lo que más ha bajado</option>
+          <option value="price">Ordenar: precio de compra</option>
           <option value="edhrec" disabled={!enriched}>
             Ordenar: popularidad EDHREC
           </option>
@@ -159,14 +248,21 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
       <p className="muted">
         {filtered.length.toLocaleString('es-ES')} cartas distintas
         {filtered.length !== cards.length && ` (de ${cards.length.toLocaleString('es-ES')})`}
+        {hasPrices && filtered.length !== cards.length && (
+          <>
+            {' · '}
+            {totals.qty.toLocaleString('es-ES')} copias que valen {formatMoney(totals.now, currency)} hoy{' '}
+            <ChangeCell change={totals.change} base={totals.base} currency={currency} />
+          </>
+        )}
       </p>
 
       {view === 'grid' && enriched ? (
         <div className="grid">
-          {visible.map((c) => (
+          {visible.map(({ c, quantity }) => (
             <a key={c.name} className="grid-card" href={c.card?.scryfallUri} target="_blank" rel="noreferrer">
               {c.card?.imageNormal ? <img src={c.card.imageNormal} alt={c.name} loading="lazy" /> : <div className="noimg">{c.name}</div>}
-              {c.quantity > 1 && <span className="qty-badge">×{c.quantity}</span>}
+              {quantity > 1 && <span className="qty-badge">×{quantity}</span>}
             </a>
           ))}
         </div>
@@ -180,13 +276,15 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
               <th>Rareza</th>
               <th>Ediciones</th>
               <th>Carpetas</th>
-              <th className="num" title="Precio de compra registrado en ManaBox">Precio</th>
+              <th className="num" title="Precio de compra por copia registrado en ManaBox">Compra</th>
+              {hasPrices && <th className="num" title="Precio por copia hoy en Scryfall (Cardmarket), según sea foil o normal">Hoy</th>}
+              {hasPrices && <th className="num" title="Cuánto ha subido o bajado el total de tus copias desde que las metiste">Subida</th>}
             </tr>
           </thead>
           <tbody>
-            {visible.map((c) => (
+            {visible.map(({ c, entries, quantity, paidUnit, nowUnit, change, changeBase }) => (
               <tr key={c.name}>
-                <td className="num">{c.quantity}</td>
+                <td className="num">{quantity}</td>
                 <td>
                   <span className="card-name">
                     {c.card?.imageSmall && <img className="thumb" src={c.card.imageSmall} alt="" loading="lazy" />}
@@ -197,7 +295,7 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
                     ) : (
                       c.name
                     )}
-                    {c.entries.some((e) => e.finish !== 'normal') && <span className="tag">foil</span>}
+                    {entries.some((e) => e.finish !== 'normal') && <span className="tag">foil</span>}
                     {c.card?.canBeCommander && <span className="tag tag-cmd">comandante</span>}
                   </span>
                 </td>
@@ -205,9 +303,17 @@ export function CollectionView({ cards, binders, enriched, currency }: Props) {
                 <td>
                   <span className={`rarity rarity-${c.rarity}`}>{RARITY_LABEL[c.rarity] ?? c.rarity}</span>
                 </td>
-                <td className="muted">{[...new Set(c.entries.map((e) => e.setCode))].join(', ')}</td>
+                <td className="muted" title={[...new Set(entries.map((e) => e.setName))].join(', ')}>
+                  {[...new Set(entries.map((e) => e.setCode.toUpperCase()))].join(', ')}
+                </td>
                 <td className="muted">{c.binders.map((b) => b.trim()).join(', ')}</td>
-                <td className="num">{unitPrice(c) ? formatMoney(unitPrice(c), currency) : '—'}</td>
+                <td className="num">{paidUnit != null ? formatMoney(paidUnit, currency) : '—'}</td>
+                {hasPrices && <td className="num">{nowUnit != null ? formatMoney(nowUnit, currency) : '—'}</td>}
+                {hasPrices && (
+                  <td className="num">
+                    <ChangeCell change={change} base={changeBase} currency={currency} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

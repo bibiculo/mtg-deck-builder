@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { collectionStats, groupByName, parseManaBoxCsv } from '../manabox'
+import { collectionStats, currentPrice, groupByName, parseManaBoxCsv, valueOf } from '../manabox'
+import type { CardData, CollectionEntry } from '../types'
 
 const sample = readFileSync(new URL('./fixtures/manabox-sample.csv', import.meta.url), 'utf8')
 
@@ -60,5 +61,29 @@ describe.skipIf(!realPath || !existsSync(realPath))('exportación real de ManaBo
     )
     expect(entries.length).toBeGreaterThan(0)
     expect(warnings).toEqual([])
+  })
+})
+
+describe('valor actual', () => {
+  const card = { id: 'a', priceEur: 2, priceEurFoil: 5 } as CardData
+  const entry = (finish: string, qty: number, purchasePrice: number | null) =>
+    ({ scryfallId: 'a', finish, quantity: qty, purchasePrice }) as CollectionEntry
+
+  it('usa el precio foil para foil y etched, y el normal para normal', () => {
+    expect(currentPrice(entry('normal', 1, 1), card)).toBe(2)
+    expect(currentPrice(entry('foil', 1, 1), card)).toBe(5)
+    expect(currentPrice(entry('etched', 1, 1), card)).toBe(5)
+    expect(currentPrice(entry('foil', 1, 1), { ...card, priceEurFoil: null })).toBe(2)
+    expect(currentPrice(entry('normal', 1, 1), undefined)).toBeNull()
+  })
+
+  it('suma valor actual y subida respecto a lo pagado', () => {
+    const cards = new Map([['a', card]])
+    const v = valueOf([entry('normal', 3, 1), entry('foil', 1, 6), entry('normal', 1, null), { ...entry('normal', 2, 1), scryfallId: 'x' }], cards)
+    expect(v.current).toBe(3 * 2 + 5 + 2)
+    expect(v.paid).toBe(3 + 6 + 2)
+    expect(v.change).toBe(3 * (2 - 1) + (5 - 6))
+    expect(v.changeBase).toBe(3 + 6)
+    expect(v.unpriced).toBe(2)
   })
 })

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Importer } from './components/Importer'
 import { Stats } from './components/Stats'
 import { CollectionView } from './components/CollectionView'
-import { collectionStats, groupByName, parseManaBoxCsv } from './lib/manabox'
+import { collectionStats, groupByName, parseManaBoxCsv, valueOf } from './lib/manabox'
 import { fetchCardsById } from './lib/scryfall'
 import { clearCollection, loadCards, loadCollection, saveCards, saveCollection, type SavedCollection } from './lib/storage'
 import { CARD_DATA_VERSION, type CardData } from './lib/types'
@@ -64,6 +64,9 @@ export default function App() {
     () => (collection ? [...new Set(collection.entries.map((e) => e.scryfallId))].filter((id) => id && cards.get(id)?.v !== CARD_DATA_VERSION) : []),
     [collection, cards],
   )
+  const value = useMemo(() => (collection && cards.size ? valueOf(collection.entries, cards) : undefined), [collection, cards])
+  const [pricesAt, setPricesAt] = useState(() => localStorage.getItem('prices-at') ?? '')
+  const [refreshing, setRefreshing] = useState(false)
   const enriched = cards.size > 0
   const fullyEnriched = enriched && missingIds.length === 0
 
@@ -86,12 +89,18 @@ export default function App() {
     }
   }
 
-  async function enrich() {
+  function markPrices() {
+    const d = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+    localStorage.setItem('prices-at', d)
+    setPricesAt(d)
+  }
+
+  async function enrich(ids: string[] = missingIds) {
     setError(null)
-    setProgress({ done: 0, total: missingIds.length })
+    setProgress({ done: 0, total: ids.length })
     try {
       // Guardamos cada lote al llegar: si Scryfall corta a mitad, no se pierde lo descargado.
-      const { notFound } = await fetchCardsById(missingIds, (done, total, batch) => {
+      const { notFound } = await fetchCardsById(ids, (done, total, batch) => {
         setProgress({ done, total })
         saveCards(batch).catch(() => undefined)
         setCards((prev) => {
@@ -101,11 +110,19 @@ export default function App() {
         })
       })
       if (notFound.length) setWarnings([`Scryfall no encontró ${notFound.length} cartas.`])
+      markPrices()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setProgress(null)
     }
+  }
+
+  async function refreshPrices() {
+    if (!collection) return
+    setRefreshing(true)
+    await enrich([...new Set(collection.entries.map((e) => e.scryfallId))].filter(Boolean))
+    setRefreshing(false)
   }
 
   const enrichBanner = (
@@ -118,7 +135,7 @@ export default function App() {
       ) : (
         <>
           Faltan datos de {missingIds.length.toLocaleString('es-ES')} cartas (imágenes, colores, tipos, texto, si pueden ser
-          comandante). Los necesitamos para sugerirte mazos. <button onClick={enrich}>Descargar de Scryfall</button>
+          comandante). Los necesitamos para sugerirte mazos. <button onClick={() => enrich()}>Descargar de Scryfall</button>
         </>
       )}
     </div>
@@ -206,8 +223,13 @@ export default function App() {
                   </span>
                   <button onClick={reset}>Importar otra colección</button>
                 </div>
-                {stats && <Stats stats={stats} />}
-                <CollectionView cards={owned} binders={binders} enriched={enriched} currency={stats?.currency ?? 'EUR'} />
+                {stats && <Stats stats={stats} value={value} pricesAt={pricesAt} onRefresh={refreshPrices} refreshing={refreshing || !!progress} />}
+                {progress && refreshing && (
+                  <p className="muted">
+                    Actualizando precios… {progress.done.toLocaleString('es-ES')} / {progress.total.toLocaleString('es-ES')}
+                  </p>
+                )}
+                <CollectionView cards={owned} prices={cards} binders={binders} enriched={enriched} currency={stats?.currency ?? 'EUR'} />
               </>
             ) : !fullyEnriched ? (
               <p className="muted">Para esta sección necesitamos antes los datos de Scryfall de todas tus cartas.</p>
