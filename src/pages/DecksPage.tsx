@@ -13,7 +13,7 @@ export function DecksPage() {
       <h2>Mis mazos</h2>
       {decks.length === 0 ? (
         <p className="muted">
-          Todavía no has guardado mazos. Abre un comandante y pulsa «Guardar como mazo», o crea uno en <a href="#/ia">Crear con IA</a>.
+          Todavía no has guardado mazos. Busca un comandante en <a href="#/">Comandantes</a> y pulsa «Guardar mazo».
         </p>
       ) : (
         <table className="cards">

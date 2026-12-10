@@ -1,5 +1,6 @@
 import type { CardData } from '../lib/types'
 import { formatMoney } from '../lib/format'
+import { Identity } from './Mana'
 
 /** Nombre de carta con enlace a Scryfall e imagen al pasar el ratón. */
 export function CardName({ card, name }: { card?: CardData; name?: string }) {
@@ -16,16 +17,7 @@ export function CardName({ card, name }: { card?: CardData; name?: string }) {
 }
 
 export function ColorPips({ identity }: { identity: string[] }) {
-  if (identity.length === 0) return <span className="mini-pip pip-C">C</span>
-  return (
-    <span className="mini-pips">
-      {identity.map((c) => (
-        <span key={c} className={`mini-pip pip-${c}`}>
-          {c}
-        </span>
-      ))}
-    </span>
-  )
+  return <Identity colors={identity} size={18} />
 }
 
 export function Price({ card }: { card?: CardData }) {
