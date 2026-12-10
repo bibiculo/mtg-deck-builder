@@ -70,3 +70,18 @@ describe('fetchCardsById', () => {
     expect(progress).toEqual([75, 150, 160])
   })
 })
+
+describe('searchCards', () => {
+  it('devuelve [] si Scryfall no encuentra nada (404) y sigue páginas', async () => {
+    const { searchCards } = await import('../scryfall')
+    const empty = vi.fn(async () => new Response('{}', { status: 404 }))
+    expect(await searchCards('nada', {}, empty as unknown as typeof fetch)).toEqual([])
+    const paged = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [gandalf], has_more: true, next_page: 'https://api.scryfall.com/p2' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [mdfc], has_more: false })))
+    const res = await searchCards('algo', { pages: 2 }, paged as unknown as typeof fetch)
+    expect(res.map((c) => c.id)).toEqual(['a', 'b'])
+    expect(paged.mock.calls[1][0]).toBe('https://api.scryfall.com/p2')
+  })
+})

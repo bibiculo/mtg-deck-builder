@@ -5,7 +5,31 @@ import { CollectionView } from './components/CollectionView'
 import { collectionStats, groupByName, parseManaBoxCsv } from './lib/manabox'
 import { fetchCardsById } from './lib/scryfall'
 import { clearCollection, loadCards, loadCollection, saveCards, saveCollection, type SavedCollection } from './lib/storage'
-import type { CardData } from './lib/types'
+import { CARD_DATA_VERSION, type CardData } from './lib/types'
+import { CommandersPage } from './pages/CommandersPage'
+import { CommanderPage } from './pages/CommanderPage'
+import { ImproveDeckPage } from './pages/ImproveDeckPage'
+import { RecommendationsPage } from './pages/RecommendationsPage'
+
+function useHashRoute() {
+  const [hash, setHash] = useState(() => window.location.hash)
+  useEffect(() => {
+    const on = () => {
+      setHash(window.location.hash)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return hash.replace(/^#\/?/, '').split('/')
+}
+
+const NAV = [
+  ['', 'Colección'],
+  ['comandantes', 'Comandantes'],
+  ['mejorar', 'Mejorar un mazo'],
+  ['recomendaciones', 'Recomendaciones'],
+] as const
 
 export default function App() {
   const [collection, setCollection] = useState<SavedCollection | null>(null)
@@ -15,6 +39,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [useEdhrec, setUseEdhrec] = useState(() => localStorage.getItem('use-edhrec') === '1')
+  const route = useHashRoute()
 
   useEffect(() => {
     Promise.all([loadCollection(), loadCards()])
@@ -30,10 +56,11 @@ export default function App() {
   const stats = useMemo(() => (collection ? collectionStats(collection.entries) : null), [collection])
   const binders = useMemo(() => stats?.byBinder.map((b) => b.name) ?? [], [stats])
   const missingIds = useMemo(
-    () => (collection ? [...new Set(collection.entries.map((e) => e.scryfallId))].filter((id) => id && !cards.has(id)) : []),
+    () => (collection ? [...new Set(collection.entries.map((e) => e.scryfallId))].filter((id) => id && cards.get(id)?.v !== CARD_DATA_VERSION) : []),
     [collection, cards],
   )
   const enriched = cards.size > 0
+  const fullyEnriched = enriched && missingIds.length === 0
 
   async function handleFile(file: File) {
     setBusy(true)
@@ -75,6 +102,22 @@ export default function App() {
     }
   }
 
+  const enrichBanner = (
+    <div className="alert info">
+      {progress ? (
+        <>
+          Descargando datos de Scryfall… {progress.done} / {progress.total}
+          <progress value={progress.done} max={progress.total} />
+        </>
+      ) : (
+        <>
+          Faltan datos de {missingIds.length.toLocaleString('es-ES')} cartas (imágenes, colores, tipos, texto, si pueden ser
+          comandante). Los necesitamos para sugerirte mazos. <button onClick={enrich}>Descargar de Scryfall</button>
+        </>
+      )}
+    </div>
+  )
+
   async function reset() {
     if (!confirm('¿Borrar la colección importada de este navegador?')) return
     await clearCollection()
@@ -85,15 +128,29 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>MTG Deck Builder</h1>
+        <h1>
+          <a href="#/">MTG Deck Builder</a>
+        </h1>
         {collection && (
-          <div className="topbar-actions">
-            <span className="muted">
-              {collection.fileName} · importado el {new Date(collection.importedAt).toLocaleString('es-ES')}
-            </span>
-            <button onClick={reset}>Importar otra colección</button>
-          </div>
+          <nav className="nav">
+            {NAV.map(([path, label]) => (
+              <a key={path} href={`#/${path}`} className={route[0] === path || (path === 'comandantes' && route[0] === 'comandante') ? 'on' : ''}>
+                {label}
+              </a>
+            ))}
+          </nav>
         )}
+        <label className="check small" title="Usa las listas de EDHREC de cada comandante cuando estén disponibles">
+          <input
+            type="checkbox"
+            checked={useEdhrec}
+            onChange={(e) => {
+              setUseEdhrec(e.target.checked)
+              localStorage.setItem('use-edhrec', e.target.checked ? '1' : '0')
+            }}
+          />
+          Usar datos de EDHREC
+        </label>
       </header>
 
       <main>
@@ -120,26 +177,33 @@ export default function App() {
           </>
         ) : (
           <>
-            {stats && <Stats stats={stats} />}
-
-            {missingIds.length > 0 && (
-              <div className="alert info">
-                {progress ? (
-                  <>
-                    Descargando datos de Scryfall… {progress.done} / {progress.total}
-                    <progress value={progress.done} max={progress.total} />
-                  </>
-                ) : (
-                  <>
-                    Faltan datos de {missingIds.length.toLocaleString('es-ES')} cartas (imágenes, colores, tipos,
-                    si pueden ser comandante).{' '}
-                    <button onClick={enrich}>Descargar de Scryfall</button>
-                  </>
-                )}
-              </div>
+            {missingIds.length > 0 && enrichBanner}
+            {route[0] === '' || route[0] === undefined ? (
+              <>
+                <div className="topbar-actions">
+                  <span className="muted">
+                    {collection.fileName} · importado el {new Date(collection.importedAt).toLocaleString('es-ES')}
+                  </span>
+                  <button onClick={reset}>Importar otra colección</button>
+                </div>
+                {stats && <Stats stats={stats} />}
+                <CollectionView cards={owned} binders={binders} enriched={enriched} currency={stats?.currency ?? 'EUR'} />
+              </>
+            ) : !fullyEnriched ? (
+              <p className="muted">Para esta sección necesitamos antes los datos de Scryfall de todas tus cartas.</p>
+            ) : route[0] === 'comandantes' ? (
+              <CommandersPage owned={owned} />
+            ) : route[0] === 'comandante' && route[1] ? (
+              <CommanderPage key={route[1]} id={route[1]} cards={cards} owned={owned} useEdhrec={useEdhrec} />
+            ) : route[0] === 'mejorar' ? (
+              <ImproveDeckPage owned={owned} />
+            ) : route[0] === 'recomendaciones' ? (
+              <RecommendationsPage owned={owned} />
+            ) : (
+              <p>
+                Página no encontrada. <a href="#/">Volver</a>
+              </p>
             )}
-
-            <CollectionView cards={owned} binders={binders} enriched={enriched} currency={stats?.currency ?? 'EUR'} />
           </>
         )}
       </main>

@@ -32,15 +32,27 @@ npm run build    # versión de producción en dist/
 
 Para probar el importador con tu propia exportación: `MANABOX_CSV=/ruta/ManaBox_Collection.csv npm test`.
 
-## Estado
+## Qué hace
 
-Primera versión:
+- **Colección**: importa la exportación **CSV** de ManaBox (arrastrar o elegir archivo). Todo se procesa y se guarda en tu navegador (IndexedDB); no hay servidor. Resumen, búsqueda, filtros y vista de imágenes.
+- **Datos de Scryfall**: un botón descarga imagen, tipo, texto, identidad de color, precio y ranking EDHREC de cada carta. Las demás secciones los necesitan.
+- **Comandantes**: para cada comandante de tu colección monta un mazo con tus cartas y lo puntúa (0–100 %) según cuánto se completa, si cubre rampa, robo, removal y barridos, y cuánto encajan las cartas con sus temas (fichas, contadores, cementerio, tribal…).
+- **Ficha de comandante**: el mazo propuesto por roles con básicas calculadas, las cartas que te faltan con precio, y la lista para copiar o descargar (Moxfield, Archidekt…).
+- **Mejorar un mazo**: pega una lista y te propone cambios con cartas que ya tienes, avisa de cartas fuera de identidad y calcula lo que te falta comprar.
+- **Recomendaciones**: comandantes populares que no tienes y que aprovecharían mejor tu colección, y cartas clave que mejorarían varios de tus mazos a la vez.
+- **EDHREC (opcional)**: casilla «Usar datos de EDHREC». Si está activada, la ficha de comandante usa las listas de EDHREC; si EDHREC no responde, sigue con Scryfall. EDHREC no tiene API pública, así que está desactivada por defecto.
 
-- Importar la exportación **CSV** de ManaBox (arrastrar o elegir archivo). Todo se procesa y se guarda en tu navegador (IndexedDB); no hay servidor.
-- Resumen: cartas totales, distintas, valor según ManaBox y carpetas.
-- Vista de colección agrupada por carta, con búsqueda, filtros (carpeta, rareza, foil) y orden.
-- Botón para descargar datos de **Scryfall** (imagen, tipo, identidad de color, ranking EDHREC y si puede ser comandante). Con eso se activan el filtro por colores, «Solo posibles comandantes» y la vista de imágenes.
+### Cómo puntúa
+
+Es una heurística propia (`src/lib/analysis.ts`): clasifica cada carta por rol leyendo su texto de reglas, detecta los temas del comandante con expresiones regulares y combina sinergia, popularidad en Commander y rol. Las cartas que faltan salen de búsquedas de Scryfall ordenadas por popularidad EDHREC (`order:edhrec`) y de etiquetas como `otag:ramp`.
 
 ## Tecnología
 
-React + TypeScript + Vite, sin backend. `src/lib/manabox.ts` lee el CSV, `src/lib/scryfall.ts` habla con Scryfall y `src/lib/storage.ts` guarda en IndexedDB.
+React + TypeScript + Vite, sin backend.
+
+- `src/lib/manabox.ts`: lee el CSV.
+- `src/lib/scryfall.ts`: Scryfall (lotes, búsquedas, caché de una semana).
+- `src/lib/analysis.ts`: roles, temas, puntuación y construcción del mazo.
+- `src/lib/recommend.ts`: cartas que faltan, comandantes recomendados y cartas clave.
+- `src/lib/edhrec.ts`, `src/lib/decklist.ts`: EDHREC opcional y lectura de listas de mazos.
+- `src/pages/`: una página por sección.

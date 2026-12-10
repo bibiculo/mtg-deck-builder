@@ -2,7 +2,7 @@ import type { CardData, CollectionEntry } from './types'
 
 /** Guardamos todo en IndexedDB del navegador: la colección y la caché de Scryfall. */
 const DB_NAME = 'mtg-deck-builder'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -11,6 +11,7 @@ function openDb(): Promise<IDBDatabase> {
       const db = req.result
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv')
       if (!db.objectStoreNames.contains('cards')) db.createObjectStore('cards', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('queries')) db.createObjectStore('queries')
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -69,4 +70,26 @@ export async function loadCards(): Promise<Map<string, CardData>> {
     req.onsuccess = () => resolve(new Map((req.result as CardData[]).map((c) => [c.id, c])))
     req.onerror = () => reject(req.error)
   })
+}
+
+/** Caché genérica de respuestas de APIs (búsquedas de Scryfall, páginas de EDHREC). */
+export async function getCachedQuery<T>(key: string, maxAgeMs: number): Promise<T | null> {
+  if (typeof indexedDB === 'undefined') return null
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('queries').objectStore('queries').get(key)
+    req.onsuccess = () => {
+      const r = req.result as { at: number; data: T } | undefined
+      resolve(r && Date.now() - r.at < maxAgeMs ? r.data : null)
+    }
+    req.onerror = () => reject(req.error)
+  })
+}
+
+export async function putCachedQuery<T>(key: string, data: T): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  const db = await openDb()
+  const tx = db.transaction('queries', 'readwrite')
+  tx.objectStore('queries').put({ at: Date.now(), data }, key)
+  await done(tx)
 }
