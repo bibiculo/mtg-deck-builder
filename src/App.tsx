@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Importer } from './components/Importer'
 import { Stats } from './components/Stats'
 import { CollectionView } from './components/CollectionView'
@@ -10,6 +10,10 @@ import { CommandersPage } from './pages/CommandersPage'
 import { CommanderPage } from './pages/CommanderPage'
 import { ImproveDeckPage } from './pages/ImproveDeckPage'
 import { RecommendationsPage } from './pages/RecommendationsPage'
+import { DeckEditorPage, DecksPage } from './pages/DecksPage'
+
+// La IA (SDK de Anthropic) se carga solo al abrir esa sección.
+const AiPage = lazy(() => import('./pages/AiPage').then((m) => ({ default: m.AiPage })))
 
 function useHashRoute() {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -27,6 +31,8 @@ function useHashRoute() {
 const NAV = [
   ['', 'Colección'],
   ['comandantes', 'Comandantes'],
+  ['ia', 'Crear con IA'],
+  ['mazos', 'Mis mazos'],
   ['mejorar', 'Mejorar un mazo'],
   ['recomendaciones', 'Recomendaciones'],
 ] as const
@@ -134,7 +140,7 @@ export default function App() {
         {collection && (
           <nav className="nav">
             {NAV.map(([path, label]) => (
-              <a key={path} href={`#/${path}`} className={route[0] === path || (path === 'comandantes' && route[0] === 'comandante') ? 'on' : ''}>
+              <a key={path} href={`#/${path}`} className={route[0] === path || (path === 'comandantes' && route[0] === 'comandante') || (path === 'mazos' && route[0] === 'mazo') ? 'on' : ''}>
                 {label}
               </a>
             ))}
@@ -195,6 +201,14 @@ export default function App() {
               <CommandersPage owned={owned} />
             ) : route[0] === 'comandante' && route[1] ? (
               <CommanderPage key={route[1]} id={route[1]} cards={cards} owned={owned} useEdhrec={useEdhrec} />
+            ) : route[0] === 'ia' ? (
+              <Suspense fallback={<p className="muted">Cargando…</p>}>
+                <AiPage key={route[1] ?? ''} owned={owned} cards={cards} initialCommanderId={route[1]} useEdhrec={useEdhrec} />
+              </Suspense>
+            ) : route[0] === 'mazos' ? (
+              <DecksPage />
+            ) : route[0] === 'mazo' && route[1] ? (
+              <DeckEditorPage key={route[1]} id={route[1]} owned={owned} />
             ) : route[0] === 'mejorar' ? (
               <ImproveDeckPage owned={owned} />
             ) : route[0] === 'recomendaciones' ? (

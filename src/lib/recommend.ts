@@ -1,4 +1,4 @@
-import { buildDeck, fitsIdentity, ROLE_LABEL, isBasicLand, normName, ROLE_TARGET, scoreCard, type BuiltDeck, type CommanderInsight, type Role, type ScoredCard } from './analysis'
+import { buildDeck, scorePool, fitsIdentity, ROLE_LABEL, isBasicLand, normName, ROLE_TARGET, scoreCard, type BuiltDeck, type CommanderInsight, type Role, type ScoredCard } from './analysis'
 import { fetchCardsByName, identityQuery, searchCards } from './scryfall'
 import { fetchEdhrecCommander, toInsight, type EdhrecCard } from './edhrec'
 import type { CardData, OwnedCard } from './types'
@@ -16,6 +16,8 @@ export interface MissingCard extends ScoredCard {
 
 export interface CommanderAnalysis {
   deck: BuiltDeck
+  /** Todas tus cartas que caben en la identidad, puntuadas (con EDHREC si está activo). */
+  pool: ScoredCard[]
   missing: MissingCard[]
   source: 'scryfall' | 'edhrec'
   edhrecFailed: boolean
@@ -79,7 +81,7 @@ export async function analyzeCommander(
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
 
-  return { deck, missing, source: insight ? 'edhrec' : 'scryfall', edhrecFailed }
+  return { deck, pool: scorePool(commander, owned, insight, deck.themes), missing, source: insight ? 'edhrec' : 'scryfall', edhrecFailed }
 }
 
 /** Comandantes que no tienes, ordenados por cuánto puedes montar con tu colección. */

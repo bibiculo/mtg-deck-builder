@@ -229,6 +229,43 @@ function maxNonbasicLands(identitySize: number) {
   return 22
 }
 
+/** Tus cartas que caben en la identidad del comandante, puntuadas y ordenadas de mejor a peor. */
+export function scorePool(
+  commander: CardData,
+  owned: OwnedCard[],
+  insight?: CommanderInsight,
+  themes: Theme[] = commanderThemes(commander),
+): ScoredCard[] {
+  const cmdName = normName(commander.name)
+  const pool: ScoredCard[] = []
+  for (const o of owned) {
+    const c = o.card
+    if (!c || !c.commanderLegal || isBasicLand(c)) continue
+    if (normName(c.name) === cmdName) continue
+    if (!fitsIdentity(c, commander.colorIdentity)) continue
+    pool.push({ card: c, owned: o, ...scoreCard(c, themes, insight) })
+  }
+  return pool.sort((a, b) => b.score - a.score)
+}
+
+/** Reparte `count` tierras básicas según los símbolos de maná de las cartas. */
+export function basicsFor(identity: string[], cards: CardData[], count: number): Record<string, number> {
+  const basics: Record<string, number> = {}
+  if (count <= 0) return basics
+  if (identity.length === 0) return { Wastes: count }
+  const pips: Record<string, number> = {}
+  for (const col of identity) pips[col] = 1
+  for (const c of cards) for (const col of identity) pips[col] += (c.manaCost.match(new RegExp(`\\{${col}\\}`, 'g')) ?? []).length
+  const total = Object.values(pips).reduce((a, b) => a + b, 0)
+  let given = 0
+  identity.forEach((col, i) => {
+    const n = i === identity.length - 1 ? count - given : Math.round((count * pips[col]) / total)
+    basics[BASIC_FOR[col]] = n
+    given += n
+  })
+  return basics
+}
+
 /**
  * Monta un mazo de Commander con las cartas de tu colección:
  * primero cubre los roles básicos (rampa, robo, removal, barridos) y luego rellena con las de más puntuación.
@@ -236,18 +273,8 @@ function maxNonbasicLands(identitySize: number) {
 export function buildDeck(commander: CardData, owned: OwnedCard[], insight?: CommanderInsight): BuiltDeck {
   const identity = commander.colorIdentity
   const themes = commanderThemes(commander)
-  const cmdName = normName(commander.name)
 
-  const pool: ScoredCard[] = []
-  for (const o of owned) {
-    const c = o.card
-    if (!c || !c.commanderLegal || isBasicLand(c)) continue
-    if (normName(c.name) === cmdName) continue
-    if (!fitsIdentity(c, identity)) continue
-    const s = scoreCard(c, themes, insight)
-    pool.push({ card: c, owned: o, ...s })
-  }
-  pool.sort((a, b) => b.score - a.score)
+  const pool = scorePool(commander, owned, insight, themes)
 
   const chosen = new Set<ScoredCard>()
   const roleCounts: Record<Role, number> = { land: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, other: 0 }
@@ -284,24 +311,7 @@ export function buildDeck(commander: CardData, owned: OwnedCard[], insight?: Com
   }
 
   // Básicas para completar las tierras.
-  const basicsNeeded = Math.max(0, ROLE_TARGET.land - roleCounts.land)
-  const basics: Record<string, number> = {}
-  if (basicsNeeded > 0) {
-    if (identity.length === 0) {
-      basics['Wastes'] = basicsNeeded
-    } else {
-      const pips: Record<string, number> = {}
-      for (const col of identity) pips[col] = 1
-      for (const s of chosen) for (const col of identity) pips[col] += (s.card.manaCost.match(new RegExp(`\\{${col}\\}`, 'g')) ?? []).length
-      const total = Object.values(pips).reduce((a, b) => a + b, 0)
-      let given = 0
-      identity.forEach((col, i) => {
-        const n = i === identity.length - 1 ? basicsNeeded - given : Math.round((basicsNeeded * pips[col]) / total)
-        basics[BASIC_FOR[col]] = n
-        given += n
-      })
-    }
-  }
+  const basics = basicsFor(identity, [...chosen].map((c) => c.card), Math.max(0, ROLE_TARGET.land - roleCounts.land))
 
   const missingSlots = Math.max(0, NONLAND_SLOTS - nonlandCount)
   const picks = [...chosen].filter((s) => s.role !== 'land')

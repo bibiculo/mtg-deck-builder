@@ -3,6 +3,7 @@ import { deckToText, ROLE_LABEL, ROLE_TARGET, type Role } from '../lib/analysis'
 import { analyzeCommander, type CommanderAnalysis } from '../lib/recommend'
 import { fetchCardsById } from '../lib/scryfall'
 import { edhrecSlug } from '../lib/edhrec'
+import { saveDeck } from '../lib/decks'
 import { formatMoney } from '../lib/format'
 import type { CardData, OwnedCard } from '../lib/types'
 import { CardName, ColorPips, Price, ScoreBadge, Spinner } from '../components/CardBits'
@@ -21,6 +22,8 @@ export function CommanderPage({ id, cards, owned, useEdhrec }: Props) {
   const [analysis, setAnalysis] = useState<CommanderAnalysis | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [tab, setTab] = useState<'deck' | 'synergy' | 'missing'>('deck')
+  const [roleFilter, setRoleFilter] = useState<Role | ''>('')
 
   useEffect(() => {
     if (commander) return
@@ -106,6 +109,23 @@ export function CommanderPage({ id, cards, owned, useEdhrec }: Props) {
                 >
                   Descargar .txt
                 </a>
+                <button
+                  onClick={() => {
+                    const d = saveDeck({
+                      name: `${commander.name} (con mis cartas)`,
+                      commanderId: commander.id,
+                      commanderName: commander.name,
+                      cards: deck.cards.map((c) => c.card.name).concat(Object.entries(deck.basics).flatMap(([n, q]) => Array(q).fill(n))),
+                      source: 'auto',
+                    })
+                    window.location.hash = `#/mazo/${d.id}`
+                  }}
+                >
+                  Guardar como mazo y editar
+                </button>
+                <a className="button primary" href={`#/ia/${commander.id}`}>
+                  Crear con IA
+                </a>
                 <a className="button" href={`https://edhrec.com/commanders/${edhrecSlug(commander.name)}`} target="_blank" rel="noreferrer">
                   Ver en EDHREC
                 </a>
@@ -121,7 +141,13 @@ export function CommanderPage({ id, cards, owned, useEdhrec }: Props) {
       {!analysis ? (
         <Spinner text="Montando el mazo y buscando cartas que te faltan…" />
       ) : (
-        <div className="two-cols">
+        <>
+          <div className="tabs">
+            <button className={tab === 'deck' ? 'on' : ''} onClick={() => setTab('deck')}>Mazo con tus cartas</button>
+            <button className={tab === 'synergy' ? 'on' : ''} onClick={() => setTab('synergy')}>Tus cartas con sinergia ({analysis.pool.length})</button>
+            <button className={tab === 'missing' ? 'on' : ''} onClick={() => setTab('missing')}>Cartas que te faltan ({analysis.missing.length})</button>
+          </div>
+          {tab === 'deck' && (
           <div>
             <h3>Mazo con tus cartas</h3>
             {deck!.missingSlots > 0 && (
@@ -174,6 +200,37 @@ export function CommanderPage({ id, cards, owned, useEdhrec }: Props) {
               )
             })}
           </div>
+          )}
+          {tab === 'synergy' && (
+            <div>
+              <p className="muted small">
+                Todas tus cartas que caben en la identidad de color de {commander.name}, ordenadas por sinergia.{' '}
+                {analysis.source === 'edhrec' ? 'Incluye los datos de EDHREC (porcentaje de mazos que la juegan).' : 'Activa «Usar datos de EDHREC» arriba para añadir los datos de EDHREC.'}
+              </p>
+              <div className="filters">
+                <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | '')}>
+                  <option value="">Todos los roles</option>
+                  {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                </select>
+              </div>
+              <table className="cards">
+                <thead>
+                  <tr><th>Carta</th><th>Rol</th><th>Por qué encaja</th><th className="num">Puntos</th></tr>
+                </thead>
+                <tbody>
+                  {analysis.pool.filter((s) => !roleFilter || s.role === roleFilter).slice(0, 200).map((s) => (
+                    <tr key={s.card.id}>
+                      <td><CardName card={s.card} /> {deck!.cards.includes(s) || deck!.cards.some((d) => d.card.id === s.card.id) ? <span className="tag tag-cmd">en el mazo</span> : null}</td>
+                      <td className="muted small">{ROLE_LABEL[s.role]}</td>
+                      <td className="muted small">{s.reasons.join(', ') || '—'}</td>
+                      <td className="num">{s.score.toFixed(1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {tab === 'missing' && (
           <div>
             <h3>Cartas que te faltan</h3>
             <p className="muted small">
@@ -200,7 +257,8 @@ export function CommanderPage({ id, cards, owned, useEdhrec }: Props) {
               </tbody>
             </table>
           </div>
-        </div>
+          )}
+        </>
       )}
     </section>
   )
