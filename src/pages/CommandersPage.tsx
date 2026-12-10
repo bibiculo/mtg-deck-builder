@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
 import { buildDeck } from '../lib/analysis'
-import { searchCards } from '../lib/scryfall'
-import type { CardData } from '../lib/types'
 import type { OwnedCard } from '../lib/types'
 import { ColorPips, ScoreBadge } from '../components/CardBits'
+import { artCrop } from '../components/Mana'
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'] as const
 
@@ -11,23 +10,6 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
   const [query, setQuery] = useState('')
   const [colors, setColors] = useState<string[]>([])
   const [limit, setLimit] = useState(48)
-  const [any, setAny] = useState('')
-  const [found, setFound] = useState<CardData[] | null>(null)
-  const [searching, setSearching] = useState(false)
-
-  async function searchAny(e: React.FormEvent) {
-    e.preventDefault()
-    if (!any.trim()) return
-    setSearching(true)
-    try {
-      setFound(await searchCards(`is:commander legal:commander game:paper ${any.trim()}`))
-    } catch {
-      setFound([])
-    } finally {
-      setSearching(false)
-    }
-  }
-
   const ranked = useMemo(() => {
     const seen = new Set<string>()
     return owned
@@ -45,36 +27,10 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
 
   return (
     <section>
-      <h2>Buscar cualquier comandante</h2>
-      <p className="muted">Escribe un nombre (o una búsqueda de Scryfall como «t:dragon» o «id:rg») y mira qué cartas tuyas tienen sinergia con él.</p>
-      <form className="filters" onSubmit={searchAny}>
-        <input type="search" placeholder="Ej.: Atraxa, Krenko, t:elf…" value={any} onChange={(e) => setAny(e.target.value)} />
-        <button type="submit" disabled={searching}>
-          {searching ? 'Buscando…' : 'Buscar'}
-        </button>
-      </form>
-      {found && (
-        found.length === 0 ? (
-          <p className="muted">No se ha encontrado ningún comandante.</p>
-        ) : (
-          <div className="found">
-            {found.slice(0, 24).map((c) => (
-              <a key={c.id} className="found-item" href={`#/comandante/${c.id}`}>
-                {c.imageSmall && <img src={c.imageSmall} alt="" />}
-                <span>
-                  {c.name} <ColorPips identity={c.colorIdentity} />
-                </span>
-              </a>
-            ))}
-          </div>
-        )
-      )}
-
-      <h2 style={{ marginTop: 32 }}>Comandantes que puedes montar</h2>
+      <h2>Tus comandantes</h2>
       <p className="muted">
-        Tienes {ranked.length} cartas que pueden ser comandante. Para cada una montamos un mazo con tus cartas y
-        puntuamos cuánto se puede completar, si cubre rampa, robo, removal y barridos, y cuánto encajan las cartas con
-        los temas del comandante.
+        Tienes {ranked.length} cartas que pueden ser comandante. El porcentaje indica cuánto del mazo puedes montar ya
+        con tu colección.
       </p>
       <div className="filters">
         <input type="search" placeholder="Buscar comandante…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -93,7 +49,7 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
       <div className="cmd-grid">
         {filtered.slice(0, limit).map(({ owned: o, deck }) => (
           <a key={o.card!.id} className="cmd-card" href={`#/comandante/${o.card!.id}`}>
-            {o.card!.imageNormal ? <img src={o.card!.imageNormal} alt={o.name} loading="lazy" /> : <div className="noimg">{o.name}</div>}
+            {o.card!.imageNormal ? <img src={artCrop(o.card!.imageNormal)!} alt={o.name} loading="lazy" /> : <div className="noimg">{o.name}</div>}
             <div className="cmd-info">
               <div className="cmd-title">
                 <ScoreBadge value={deck.buildScore} />

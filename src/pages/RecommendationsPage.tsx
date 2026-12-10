@@ -3,6 +3,7 @@ import { buildDeck } from '../lib/analysis'
 import { keyCardsToGet, recommendCommanders } from '../lib/recommend'
 import type { CardData, OwnedCard } from '../lib/types'
 import { CardName, ColorPips, Price, ScoreBadge, Spinner } from '../components/CardBits'
+import { artCrop } from '../components/Mana'
 
 type Rec = Awaited<ReturnType<typeof recommendCommanders>>
 type Key = Awaited<ReturnType<typeof keyCardsToGet>>
@@ -41,7 +42,7 @@ export function RecommendationsPage({ owned }: { owned: OwnedCard[] }) {
 
   return (
     <section>
-      <h2>Recomendaciones</h2>
+      <h2>Ideas para tu colección</h2>
       {error && <div className="alert error">{error}</div>}
 
       <h3>Comandantes que no tienes y encajan con tu colección</h3>
@@ -55,7 +56,7 @@ export function RecommendationsPage({ owned }: { owned: OwnedCard[] }) {
         <div className="cmd-grid">
           {recs.map(({ commander, deck }) => (
             <a key={commander.id} className="cmd-card" href={`#/comandante/${commander.id}`}>
-              {commander.imageNormal ? <img src={commander.imageNormal} alt={commander.name} loading="lazy" /> : <div className="noimg">{commander.name}</div>}
+              {commander.imageNormal ? <img src={artCrop(commander.imageNormal)!} alt={commander.name} loading="lazy" /> : <div className="noimg">{commander.name}</div>}
               <div className="cmd-info">
                 <div className="cmd-title">
                   <ScoreBadge value={deck.buildScore} />

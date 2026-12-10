@@ -6,7 +6,7 @@ import { collectionStats, groupByName, parseManaBoxCsv } from './lib/manabox'
 import { fetchCardsById } from './lib/scryfall'
 import { clearCollection, loadCards, loadCollection, saveCards, saveCollection, type SavedCollection } from './lib/storage'
 import { CARD_DATA_VERSION, type CardData } from './lib/types'
-import { CommandersPage } from './pages/CommandersPage'
+import { HomePage } from './pages/HomePage'
 import { CommanderPage } from './pages/CommanderPage'
 import { ImproveDeckPage } from './pages/ImproveDeckPage'
 import { RecommendationsPage } from './pages/RecommendationsPage'
@@ -29,12 +29,11 @@ function useHashRoute() {
 }
 
 const NAV = [
-  ['', 'Colección'],
-  ['comandantes', 'Comandantes'],
-  ['ia', 'Crear con IA'],
+  ['', 'Comandantes'],
+  ['coleccion', 'Mi colección'],
   ['mazos', 'Mis mazos'],
   ['mejorar', 'Mejorar un mazo'],
-  ['recomendaciones', 'Recomendaciones'],
+  ['recomendaciones', 'Ideas'],
 ] as const
 
 export default function App() {
@@ -45,7 +44,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const [useEdhrec, setUseEdhrec] = useState(() => localStorage.getItem('use-edhrec') === '1')
+  const [useEdhrec, setUseEdhrec] = useState(() => localStorage.getItem('use-edhrec') !== '0')
   const route = useHashRoute()
 
   useEffect(() => {
@@ -136,12 +135,24 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>
-          <a href="#/">MTG Deck Builder</a>
+          <a href="#/">
+            <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+              <defs>
+                <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#f6dc9a" />
+                  <stop offset="1" stopColor="#b48a35" />
+                </linearGradient>
+              </defs>
+              <path d="M16 2 L29 9 V23 L16 30 L3 23 V9 Z" fill="none" stroke="url(#lg)" strokeWidth="2" />
+              <path d="M16 7 L20 15 L16 25 L12 15 Z" fill="url(#lg)" />
+            </svg>
+            Forja de Mazos
+          </a>
         </h1>
         {collection && (
           <nav className="nav">
             {NAV.map(([path, label]) => (
-              <a key={path} href={`#/${path}`} className={route[0] === path || (path === 'comandantes' && route[0] === 'comandante') || (path === 'mazos' && route[0] === 'mazo') ? 'on' : ''}>
+              <a key={path} href={`#/${path}`} className={(route[0] ?? '') === path || (path === '' && ['comandante', 'comandantes'].includes(route[0])) || (path === 'mazos' && route[0] === 'mazo') ? 'on' : ''}>
                 {label}
               </a>
             ))}
@@ -156,7 +167,7 @@ export default function App() {
               localStorage.setItem('use-edhrec', e.target.checked ? '1' : '0')
             }}
           />
-          Usar datos de EDHREC
+          Recomendaciones de EDHREC
         </label>
       </header>
 
@@ -185,7 +196,9 @@ export default function App() {
         ) : (
           <>
             {missingIds.length > 0 && enrichBanner}
-            {route[0] === '' || route[0] === undefined ? (
+            {route[0] === '' || route[0] === undefined || route[0] === 'comandantes' ? (
+              <HomePage owned={owned} ready={fullyEnriched} />
+            ) : route[0] === 'coleccion' ? (
               <>
                 <div className="topbar-actions">
                   <span className="muted">
@@ -198,8 +211,6 @@ export default function App() {
               </>
             ) : !fullyEnriched ? (
               <p className="muted">Para esta sección necesitamos antes los datos de Scryfall de todas tus cartas.</p>
-            ) : route[0] === 'comandantes' ? (
-              <CommandersPage owned={owned} />
             ) : route[0] === 'comandante' && route[1] ? (
               <CommanderPage key={route[1]} id={route[1]} cards={cards} owned={owned} useEdhrec={useEdhrec} />
             ) : route[0] === 'ia' ? (
