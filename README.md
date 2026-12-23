@@ -1,68 +1,50 @@
-# MTG Deck Builder
+# Forja de Mazos (mtg-deck-builder)
 
-Web para jugadores de **Magic: The Gathering** que quieren sacar partido a su colección, sobre todo en formato **Commander (EDH)**.
+Web para jugadores de **Magic: The Gathering** que quieren sacar partido a su colección en **Commander (EDH)**. Metes tus cartas y te dice qué mazos puedes montar, qué te falta para cada uno y cuánto cuesta.
 
-## Objetivo
-
-Importas tu colección y la web te dice qué puedes construir con lo que ya tienes y qué te falta. Se inspira en herramientas como [Moxfield](https://www.moxfield.com), [MTGGoldfish](https://www.mtggoldfish.com) y [EDHREC](https://edhrec.com).
-
-## Funcionalidades previstas
-
-- **Importar la colección** desde ManaBox (exportación CSV, Excel o TXT).
-- **Comandantes posibles**: qué comandantes de tu colección tienen más cartas recomendadas ya disponibles.
-- **Cartas que faltan**: para un comandante o mazo concreto, la lista de cartas recomendadas que no tienes, con su precio aproximado.
-- **Mejorar un mazo**: sugerencias de cambios usando solo cartas que ya posees.
-- **Buscar cualquier comandante** y ver, en su ficha, todas tus cartas con sinergia (con datos de EDHREC si están activados).
-- **Mis mazos**: guarda mazos y edítalos: añadir y quitar cartas, curva de maná, roles, qué te falta y cuánto cuesta.
-- **Crear con IA**: Claude monta el mazo con tus cartas (y una lista corta de compras dentro de tu presupuesto), o te propone comandante a partir de lo que quieras jugar. Con una clave de la API de Anthropic guardada en tu navegador, o sin clave copiando las instrucciones a claude.ai.
-- **Recomendaciones**: comandantes que no tienes pero que encajan con tu colección, y cartas clave que conviene conseguir.
-
-## Fuentes de datos
-
-- [Scryfall API](https://scryfall.com/docs/api): datos de cartas, imágenes, identidad de color y precios.
-- Datos de popularidad y sinergias tipo EDHREC (pendiente de decidir cómo obtenerlos respetando sus condiciones de uso).
-
-## Dónde está
-
-La web se publica sola en GitHub Pages con cada cambio (`.github/workflows/deploy.yml`): https://bibiculo.github.io/mtg-deck-builder/
-
-## Cómo arrancarla en local
-
-Necesitas [Node.js](https://nodejs.org) 20 o superior.
-
-```bash
-npm install
-npm run dev      # abre http://localhost:5173
-npm test         # pruebas
-npm run build    # versión de producción en dist/
-```
-
-Para probar el importador con tu propia exportación: `MANABOX_CSV=/ruta/ManaBox_Collection.csv npm test`.
+Está publicada en https://bibiculo.github.io/mtg-deck-builder/. Todo se procesa y se guarda en el navegador de cada persona: no hay servidor ni cuentas.
 
 ## Qué hace
 
-- **Colección**: importa la exportación **CSV** de ManaBox (arrastrar o elegir archivo). Todo se procesa y se guarda en tu navegador (IndexedDB); no hay servidor. Resumen, búsqueda, filtros y vista de imágenes.
-- **Datos de Scryfall**: un botón descarga imagen, tipo, texto, identidad de color, precio y ranking EDHREC de cada carta. Las demás secciones los necesitan.
-- **Comandantes**: para cada comandante de tu colección monta un mazo con tus cartas y lo puntúa (0–100 %) según cuánto se completa, si cubre rampa, robo, removal y barridos, y cuánto encajan las cartas con sus temas (fichas, contadores, cementerio, tribal…).
-- **Ficha de comandante**: el mazo propuesto por roles con básicas calculadas, las cartas que te faltan con precio, y la lista para copiar o descargar (Moxfield, Archidekt…).
-- **Mejorar un mazo**: pega una lista y te propone cambios con cartas que ya tienes, avisa de cartas fuera de identidad y calcula lo que te falta comprar.
-- **Buscar cualquier comandante** y ver, en su ficha, todas tus cartas con sinergia (con datos de EDHREC si están activados).
-- **Mis mazos**: guarda mazos y edítalos: añadir y quitar cartas, curva de maná, roles, qué te falta y cuánto cuesta.
-- **Crear con IA**: Claude monta el mazo con tus cartas (y una lista corta de compras dentro de tu presupuesto), o te propone comandante a partir de lo que quieras jugar. Con una clave de la API de Anthropic guardada en tu navegador, o sin clave copiando las instrucciones a claude.ai.
-- **Recomendaciones**: comandantes populares que no tienes y que aprovecharían mejor tu colección, y cartas clave que mejorarían varios de tus mazos a la vez.
-- **EDHREC (opcional)**: casilla «Usar datos de EDHREC». Si está activada, la ficha de comandante usa las listas de EDHREC; si EDHREC no responde, sigue con Scryfall. EDHREC no tiene API pública, así que está desactivada por defecto.
+- **Importar la colección** (`#/importar`): CSV de ManaBox, Moxfield, Archidekt, Deckbox o TCGplayer, cualquier otro CSV diciendo qué es cada columna, o una lista pegada. Si el archivo no trae Scryfall ID, reconoce las cartas por edición, número y nombre (también en español). Antes de guardar enseña un informe y, si ya había colección, las altas, bajas y cambios.
+- **Colección de ejemplo**: un clic y se prueba todo con cartas reales, sin archivo propio.
+- **Mi colección** (`#/coleccion`): por carta, por copia o en imágenes. Cada copia se edita (edición, acabado, idioma, estado, precio, carpeta, mazo). Valor total, por carpeta y por mazo, y lo que más sube y baja.
+- **Comandantes**: monta un mazo con tus cartas para cada comandante y explica la puntuación y por qué entra cada carta. Admite segundo comandante.
+- **Mis mazos** (`#/mazos`): legalidad en Commander, curva, colores, roles con objetivos editables, copias que ya están en otro mazo y enlace para compartir (el mazo va dentro de la dirección).
+- **Mejorar un mazo** (`#/mejorar`): cambios usando cartas que ya tienes.
+- **Ideas** (`#/recomendaciones`): comandantes que no tienes y encajan con tu colección, y cartas útiles para varios mazos.
+- **Comprar**: lista única con lo que falta para todos los mazos y deseos (`#/comprar`), lista de deseos con avisos de precio (`#/deseos`) y comprobar una compra (`#/compras`).
+- **IA** (`#/ia`), opcional: instrucciones para pegar en claude.ai o, con clave propia de pago, el mazo hecho por Claude en la misma web.
+- **Copia de seguridad** (`#/nube`): archivo descargable o, como opción avanzada, Gist secreto de GitHub.
 
-### Cómo puntúa
+## Fuentes de datos
 
-Es una heurística propia (`src/lib/analysis.ts`): clasifica cada carta por rol leyendo su texto de reglas, detecta los temas del comandante con expresiones regulares y combina sinergia, popularidad en Commander y rol. Las cartas que faltan salen de búsquedas de Scryfall ordenadas por popularidad EDHREC (`order:edhrec`) y de etiquetas como `otag:ramp`.
+- [Scryfall API](https://scryfall.com/docs/api): cartas, imágenes, legalidad, popularidad (`edhrec_rank`) y precios de Cardmarket. Las peticiones van espaciadas y se guardan en IndexedDB.
+- **EDHREC**: solo se enlaza. Sus [condiciones](https://edhrec.com/terms) no permiten consultas automáticas ni copiar su contenido, así que la web no lee sus datos.
 
-## Tecnología
+Proyecto no oficial, sin relación con Wizards of the Coast ni con Scryfall.
 
-React + TypeScript + Vite, sin backend.
+## Cómo puntúa
 
-- `src/lib/manabox.ts`: lee el CSV.
-- `src/lib/scryfall.ts`: Scryfall (lotes, búsquedas, caché de una semana).
-- `src/lib/analysis.ts`: roles, temas, puntuación y construcción del mazo.
-- `src/lib/recommend.ts`: cartas que faltan, comandantes recomendados y cartas clave.
-- `src/lib/edhrec.ts`, `src/lib/decklist.ts`: EDHREC opcional y lectura de listas de mazos.
-- `src/pages/`: una página por sección.
+Es una estimación propia (`src/lib/analysis.ts`): clasifica cada carta por rol leyendo su texto de reglas, detecta los temas del comandante y combina sinergia, popularidad en Commander y rol. La nota suma cuántas cartas del mazo tienes (40), lo bien que encajan (35) y si cubren rampa, robo, removal y barridos (25).
+
+## Desarrollo
+
+React + TypeScript + Vite, sin backend. Node.js 20 o superior.
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm test
+npm run lint
+npm run build    # dist/
+```
+
+Cada cambio en `main` se publica solo en GitHub Pages (`.github/workflows/deploy.yml`). Para probar el importador con una exportación propia, sin subirla al repositorio: `MANABOX_CSV=/ruta/archivo.csv npm test`.
+
+- `src/lib/importers.ts`, `resolve.ts`, `merge.ts`: leer archivos, reconocer cartas y juntar con lo que había.
+- `src/lib/collection.ts`, `allocation.ts`, `shopping.ts`: valor, reparto de copias entre mazos y lista de compra.
+- `src/lib/analysis.ts`, `explain.ts`, `recommend.ts`: montar, puntuar y explicar mazos.
+- `src/lib/legality.ts`, `mana.ts`, `targets.ts`: reglas de Commander, curva, colores y objetivos por rol.
+- `src/lib/scryfall.ts`, `storage.ts`, `sync.ts`, `share.ts`: Scryfall, guardado local, copias y enlaces.
+- `src/pages/`: una página por sección. `src/demo/`: colección de ejemplo.

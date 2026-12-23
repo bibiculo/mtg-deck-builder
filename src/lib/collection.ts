@@ -1,75 +1,4 @@
-import Papa from 'papaparse'
-import type { CollectionEntry, ImportResult, OwnedCard, CardData } from './types'
-
-/** Columnas mínimas que necesitamos para entender el CSV de ManaBox. */
-const REQUIRED_COLUMNS = ['Name', 'Quantity', 'Scryfall ID'] as const
-
-const bool = (v: string | undefined) => (v ?? '').trim().toLowerCase() === 'true'
-
-function toNumber(v: string | undefined): number | null {
-  if (v == null || v.trim() === '') return null
-  const n = Number(v.replace(',', '.'))
-  return Number.isFinite(n) ? n : null
-}
-
-/**
- * Lee el texto de un CSV exportado desde ManaBox ("Export collection" → CSV).
- * No lanza errores por filas sueltas: las ignora y las devuelve como avisos.
- */
-export function parseManaBoxCsv(text: string): ImportResult {
-  const parsed = Papa.parse<Record<string, string>>(text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'), {
-    header: true,
-    skipEmptyLines: 'greedy',
-    transformHeader: (h) => h.trim(),
-  })
-
-  const fields = parsed.meta.fields ?? []
-  const missing = REQUIRED_COLUMNS.filter((c) => !fields.includes(c))
-  if (missing.length > 0) {
-    throw new Error(
-      `El archivo no parece una exportación CSV de ManaBox. Faltan las columnas: ${missing.join(', ')}.`,
-    )
-  }
-
-  const warnings: string[] = []
-  for (const err of parsed.errors.slice(0, 20)) {
-    warnings.push(`Fila ${(err.row ?? 0) + 2}: ${err.message}`)
-  }
-
-  const entries: CollectionEntry[] = []
-  parsed.data.forEach((row, i) => {
-    const name = (row['Name'] ?? '').trim()
-    const quantity = toNumber(row['Quantity'])
-    if (!name || quantity == null || quantity <= 0) {
-      warnings.push(`Fila ${i + 2}: sin nombre o cantidad válida, se ignora.`)
-      return
-    }
-    entries.push({
-      binderName: (row['Binder Name'] ?? '').trim(),
-      binderType: (row['Binder Type'] ?? '').trim(),
-      name,
-      setCode: (row['Set code'] ?? '').trim(),
-      setName: (row['Set name'] ?? '').trim(),
-      collectorNumber: (row['Collector number'] ?? '').trim(),
-      finish: (row['Foil'] ?? 'normal').trim() || 'normal',
-      rarity: (row['Rarity'] ?? '').trim(),
-      quantity,
-      manaboxId: (row['ManaBox ID'] ?? '').trim(),
-      scryfallId: (row['Scryfall ID'] ?? '').trim(),
-      purchasePrice: toNumber(row['Purchase price']),
-      purchaseCurrency: (row['Purchase price currency'] ?? '').trim(),
-      misprint: bool(row['Misprint']),
-      altered: bool(row['Altered']),
-      signed: bool(row['Signed']),
-      condition: (row['Condition'] ?? '').trim(),
-      language: (row['Language'] ?? '').trim(),
-      proxy: bool(row['Proxy']),
-      added: (row['Added'] ?? '').trim(),
-    })
-  })
-
-  return { entries, warnings }
-}
+import type { CollectionEntry, OwnedCard, CardData } from './types'
 
 const RARITY_ORDER = ['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus']
 
@@ -89,7 +18,9 @@ export function groupByName(
     owned.entries.push(e)
     if (e.binderName && !owned.binders.includes(e.binderName)) owned.binders.push(e.binderName)
     if (RARITY_ORDER.indexOf(e.rarity) > RARITY_ORDER.indexOf(owned.rarity)) owned.rarity = e.rarity
-    if (!owned.card) owned.card = cards.get(e.scryfallId)
+    const card = cards.get(e.scryfallId)
+    // Preferimos una impresión con precio.
+    if (card && (!owned.card || (owned.card.priceEur == null && card.priceEur != null))) owned.card = card
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -132,6 +63,56 @@ export function valueOf(entries: CollectionEntry[], cards: Map<string, CardData>
   return { paid, current, change, changeBase, unpriced }
 }
 
+export interface GroupValue {
+  name: string
+  copies: number
+  current: number
+  change: number
+  changeBase: number
+}
+
+/** Valor por carpeta, de más a menos. */
+export function valueByBinder(entries: CollectionEntry[], cards: Map<string, CardData>): GroupValue[] {
+  const groups = new Map<string, CollectionEntry[]>()
+  for (const e of entries) {
+    const b = e.binderName.trim() || '(sin carpeta)'
+    const g = groups.get(b)
+    if (g) g.push(e)
+    else groups.set(b, [e])
+  }
+  return [...groups]
+    .map(([name, list]) => {
+      const v = valueOf(list, cards)
+      return { name, copies: list.reduce((a, e) => a + e.quantity, 0), current: v.current, change: v.change, changeBase: v.changeBase }
+    })
+    .sort((a, b) => b.current - a.current)
+}
+
+export interface Mover {
+  entry: CollectionEntry
+  from: number
+  to: number
+  /** Diferencia por copia. */
+  diff: number
+}
+
+/** Lo que más ha subido y bajado por copia, comparando con un precio de referencia (de compra o de la última actualización). */
+export function topMovers(entries: CollectionEntry[], cards: Map<string, CardData>, reference: (e: CollectionEntry) => number | null, limit = 5): { up: Mover[]; down: Mover[] } {
+  const seen = new Set<string>()
+  const all: Mover[] = []
+  for (const entry of entries) {
+    const to = currentPrice(entry, cards.get(entry.scryfallId))
+    const from = reference(entry)
+    if (to == null || from == null || from <= 0) continue
+    const k = `${entry.scryfallId}|${entry.finish}|${from}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    all.push({ entry, from, to, diff: to - from })
+  }
+  all.sort((a, b) => b.diff - a.diff)
+  return { up: all.filter((m) => m.diff > 0.005).slice(0, limit), down: all.filter((m) => m.diff < -0.005).reverse().slice(0, limit) }
+}
+
 export interface CollectionStats {
   totalCards: number
   uniqueNames: number
@@ -151,7 +132,7 @@ export function collectionStats(entries: CollectionEntry[]): CollectionStats {
   for (const e of entries) {
     totalCards += e.quantity
     names.add(e.name)
-    printings.add(`${e.scryfallId}|${e.finish}`)
+    printings.add(`${e.scryfallId || `${e.name}|${e.setCode}|${e.collectorNumber}`}|${e.finish}`)
     purchaseValue += (e.purchasePrice ?? 0) * e.quantity
     const b = e.binderName || '(sin carpeta)'
     binders.set(b, (binders.get(b) ?? 0) + e.quantity)

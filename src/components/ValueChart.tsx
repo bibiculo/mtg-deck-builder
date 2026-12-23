@@ -30,7 +30,7 @@ export function ValueChart({ history }: { history: ValuePoint[] }) {
 
   return (
     <div className="value-chart">
-      <h3>Valor de tu colección por días</h3>
+      <h2 className="sub">Valor de tu colección por días</h2>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"

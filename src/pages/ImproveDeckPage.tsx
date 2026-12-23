@@ -1,9 +1,14 @@
 import { useMemo, useState } from 'react'
-import { buildDeck, fitsIdentity, isBasicLand, normName, ROLE_LABEL, ROLE_TARGET, scoreCard, type ScoredCard } from '../lib/analysis'
+import { buildDeck, fitsIdentity, isBasicLand, normName, ROLE_LABEL, scoreCard, type ScoredCard } from '../lib/analysis'
 import { parseDecklist, type DecklistLine } from '../lib/decklist'
-import { fetchCardsByName } from '../lib/scryfall'
+import { lookupNames } from '../lib/scryfall'
 import { formatMoney } from '../lib/format'
-import type { CardData, OwnedCard } from '../lib/types'
+import { useApp } from '../lib/app-data'
+import { whyCard } from '../lib/explain'
+import { saveDeck } from '../lib/decks'
+import { getTargets } from '../lib/targets'
+import { countRoles, DeckInsights } from '../components/DeckInsights'
+import type { CardData } from '../lib/types'
 import { CardName, Price, Spinner } from '../components/CardBits'
 
 interface Loaded {
@@ -14,7 +19,8 @@ interface Loaded {
 
 const STORAGE_KEY = 'improve-deck-text'
 
-export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
+export function ImproveDeckPage() {
+  const { owned, alloc, decks } = useApp()
   const [text, setText] = useState(() => localStorage.getItem(STORAGE_KEY) ?? '')
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [busy, setBusy] = useState(false)
@@ -39,13 +45,17 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
       }
       let notFound: string[] = []
       if (toFetch.length) {
-        const res = await fetchCardsByName(toFetch)
-        for (const c of res.cards) byName.set(normName(c.name), c)
+        const res = await lookupNames(toFetch)
+        // Por si el nombre venía en español: la carta se encuentra por el nombre escrito y por el inglés.
+        for (const [n, c] of res.found) {
+          byName.set(normName(n), c)
+          byName.set(normName(c.name), c)
+        }
         notFound = res.notFound
       }
       setLoaded({ lines, byName, notFound })
       const cmd = lines.find((l) => l.section === 'commander') ?? lines.find((l) => byName.get(normName(l.name))?.canBeCommander)
-      setCommanderName(cmd ? normName(cmd.name) : '')
+      setCommanderName(cmd ? normName(byName.get(normName(cmd.name))?.name ?? cmd.name) : '')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -67,8 +77,6 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
       deckCards.push({ ...scoreCard(c, ref.themes), card: c, owned: ownedByName.get(normName(c.name)), quantity: l.quantity })
     }
     const inDeck = new Set(deckCards.map((d) => normName(d.card.name)))
-    const counts = { land: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, other: 0 }
-    for (const d of deckCards) counts[d.role] += d.quantity
     const total = deckCards.reduce((a, d) => a + d.quantity, 0) + 1
     const notOwned = deckCards.filter((d) => !d.owned && !isBasicLand(d.card))
     const offIdentity = deckCards.filter((d) => !fitsIdentity(d.card, commander.colorIdentity))
@@ -88,19 +96,31 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
       .sort((a, b) => a.score - b.score)
     const swaps: { out: ScoredCard; in: ScoredCard }[] = []
     const used = new Set<ScoredCard>()
+    // No quitamos rampa, robo, removal o barridos si el mazo va justo de ellos: solo por otra carta que haga lo mismo.
+    const targets = getTargets()
+    const have = countRoles(deckCards.map((d) => ({ card: d.card, name: d.card.name, qty: d.quantity })))
+    const spare = (r: ScoredCard['role']) => r === 'other' || (r in targets && have[r] > targets[r as keyof typeof targets])
     for (const cand of candidates) {
       if (swaps.length >= 15) break
       // Preferimos sacar una carta del mismo rol; si no, la más floja.
       const target =
         weakest.find((w) => !used.has(w) && w.score < 0) ??
         weakest.find((w) => !used.has(w) && w.role === cand.role && cand.score > w.score + 0.5) ??
-        weakest.find((w) => !used.has(w) && cand.score > w.score + 1)
+        weakest.find((w) => !used.has(w) && spare(w.role) && cand.score > w.score + 1)
       if (!target) continue
       used.add(target)
+      have[target.role]--
+      have[cand.role]++
       swaps.push({ out: target, in: cand })
     }
-    return { commander, ref, counts, total, notOwned, offIdentity, swaps }
+    return { commander, deckCards, total, notOwned, offIdentity, swaps }
   }, [loaded, commanderName, owned, ownedByName])
+
+  /** Carpetas de una carta y, si no quedan copias libres, en qué mazo está. */
+  const where = (s: ScoredCard) => {
+    const uses = alloc.free(s.card.name) > 0 ? [] : alloc.usedBy(s.card.name)
+    return [...(s.owned?.binders.map((b) => b.trim()) ?? []), ...uses.map((u) => `está en tu mazo ${decks.find((d) => d.id === u.deckId)?.name}`)].join(', ')
+  }
 
   const commanderOptions = loaded
     ? [...new Set(loaded.lines.map((l) => loaded.byName.get(normName(l.name))))].filter((c): c is CardData => !!c?.canBeCommander)
@@ -108,12 +128,13 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
 
   return (
     <section>
-      <h2>Mejorar un mazo</h2>
+      <h1>Mejorar un mazo</h1>
       <p className="muted">
         Pega la lista de tu mazo (de Moxfield, Archidekt, ManaBox o en texto, una carta por línea). Te diremos qué
         cartas de tu colección lo mejoran y qué te falta para montarlo.
       </p>
       <textarea
+        aria-label="Lista de tu mazo"
         rows={10}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -145,28 +166,27 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
 
       {result && (
         <>
-          <h3>
+          <h2 className="sub">
             Resumen: <CardName card={result.commander} /> · {result.total} cartas
-          </h3>
-          <div className="roles">
-            {(['land', 'ramp', 'draw', 'removal', 'wipe'] as const).map((r) => (
-              <span key={r} className={`role ${result.counts[r] >= ROLE_TARGET[r] ? 'role-ok' : 'role-low'}`}>
-                {ROLE_LABEL[r]}: {result.counts[r]}/{ROLE_TARGET[r]}
-              </span>
-            ))}
+          </h2>
+          <div className="actions">
+            <button
+              onClick={() => {
+                const d = saveDeck({ name: result.commander.name, commanderId: result.commander.id, commanderName: result.commander.name, cards: result.deckCards.flatMap((c) => Array<string>(c.quantity).fill(c.card.name)), source: 'importado', built: false })
+                window.location.hash = `#/mazo/${d.id}`
+              }}
+            >
+              Guardar en mis mazos
+            </button>
           </div>
-          {result.offIdentity.length > 0 && (
-            <div className="alert error">
-              Fuera de la identidad de color del comandante: {result.offIdentity.map((d) => d.card.name).join(', ')}
-            </div>
-          )}
+          <DeckInsights commander={result.commander} lines={result.deckCards.map((d) => ({ name: d.card.name, qty: d.quantity, card: d.card }))} targets={getTargets()} />
           <div className="two-cols">
             <div>
-              <h3>Cambios con cartas que ya tienes</h3>
+              <h2 className="sub">Cambios con cartas que ya tienes</h2>
               {result.swaps.length === 0 ? (
                 <p className="muted">No vemos cambios claros con tu colección. ¡Buen mazo!</p>
               ) : (
-                <table className="cards">
+                <table className="cards stack">
                   <thead>
                     <tr>
                       <th>Saca</th>
@@ -177,15 +197,16 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
                   <tbody>
                     {result.swaps.map((s) => (
                       <tr key={s.in.card.id}>
-                        <td>
+                        <td data-label="Saca">
                           <CardName card={s.out.card} />
                         </td>
-                        <td>
+                        <td data-label="Mete">
                           <CardName card={s.in.card} />
-                          <div className="muted small">{s.in.owned?.binders.map((b) => b.trim()).join(', ')}</div>
+                          <div className="muted small">{where(s.in)}</div>
                         </td>
-                        <td className="muted small">
-                          {[s.out.score < 0 ? 'La otra está fuera de identidad' : '', s.in.role !== 'other' ? ROLE_LABEL[s.in.role] : '', ...s.in.reasons.slice(0, 2)].filter(Boolean).join(', ')}
+                        <td className="muted small" data-label="Por qué">
+                          {s.out.score < 0 ? 'La otra está fuera de los colores del mazo. ' : ''}
+                          {whyCard(s.in)}
                         </td>
                       </tr>
                     ))}
@@ -194,7 +215,7 @@ export function ImproveDeckPage({ owned }: { owned: OwnedCard[] }) {
               )}
             </div>
             <div>
-              <h3>Cartas del mazo que no tienes ({result.notOwned.length})</h3>
+              <h2 className="sub">Cartas del mazo que no tienes ({result.notOwned.length})</h2>
               <p className="muted small">
                 Coste aproximado: {formatMoney(result.notOwned.reduce((a, d) => a + (d.card.priceEur ?? 0) * d.quantity, 0))}
               </p>

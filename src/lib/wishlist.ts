@@ -13,6 +13,10 @@ export interface WishItem {
   /** Último precio conocido. */
   price: number | null
   checkedAt?: string
+  /** Cuántas quieres (1 si no se dice). */
+  qty?: number
+  /** Avisar cuando cueste esto o menos (EUR). */
+  target?: number
 }
 
 const KEY = 'wishlist'
@@ -32,11 +36,11 @@ export function isWished(name: string, items = listWishes()) {
   return items.some((w) => w.name === name)
 }
 
-export function addWish(card: CardData, items = listWishes()): WishItem[] {
+export function addWish(card: CardData, items = listWishes(), qty = 1): WishItem[] {
   if (isWished(card.name, items)) return items
   const p = cardPrice(card)
   const next = [
-    { name: card.name, id: card.id, image: card.imageNormal ?? card.imageSmall ?? undefined, scryfallUri: card.scryfallUri, addedAt: new Date().toISOString(), priceAdded: p, price: p, checkedAt: new Date().toISOString() },
+    { name: card.name, id: card.id, image: card.imageNormal ?? card.imageSmall ?? undefined, scryfallUri: card.scryfallUri, addedAt: new Date().toISOString(), priceAdded: p, price: p, checkedAt: new Date().toISOString(), ...(qty > 1 && { qty }) },
     ...items,
   ]
   saveWishes(next)
@@ -66,8 +70,20 @@ export function priceDrops(items: WishItem[]): WishItem[] {
   return items.filter((w) => w.price != null && w.priceAdded != null && w.price < w.priceAdded - 0.005)
 }
 
+/** Alertas: con precio objetivo, cuando se alcanza; sin él, cuando baja de lo que costaba al apuntarla. */
+export function wishAlerts(items: WishItem[]): WishItem[] {
+  const drops = new Set(priceDrops(items))
+  return items.filter((w) => (w.target != null ? w.price != null && w.price <= w.target : drops.has(w)))
+}
+
+export function updateWish(name: string, patch: Partial<WishItem>, items = listWishes()): WishItem[] {
+  const next = items.map((w) => (w.name === name ? { ...w, ...patch } : w))
+  saveWishes(next)
+  return next
+}
+
 export function wishTotal(items: WishItem[]) {
-  return items.reduce((a, w) => a + (w.price ?? 0), 0)
+  return items.reduce((a, w) => a + (w.price ?? 0) * (w.qty ?? 1), 0)
 }
 
 /** Vuelve a mirar los precios en Scryfall y guarda la lista. */

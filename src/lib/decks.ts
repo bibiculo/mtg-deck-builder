@@ -1,18 +1,35 @@
 import { markChanged } from './local'
+import { newId } from './names'
+import type { RoleTargets } from './targets'
+
 /** Mazos guardados en este navegador. */
 export interface SavedDeck {
   id: string
   name: string
   commanderId: string
   commanderName: string
+  /** Segundo comandante (compañero, trasfondo…). */
+  partnerName?: string
+  /** Compañero de fuera del mazo (habilidad «companion»). */
+  companionName?: string
   /** Nombres de cartas (sin el comandante). Las básicas pueden repetirse. */
   cards: string[]
   notes?: string
   source: 'auto' | 'ia' | 'manual' | 'importado'
   updatedAt: string
+  createdAt?: string
+  /** Montado de verdad: reserva sus copias. Si no se dice nada, se da por montado. */
+  built?: boolean
+  /** Objetivos de rampa, robo… propios de este mazo. */
+  targets?: RoleTargets
 }
 
 const KEY = 'saved-decks'
+
+function changed() {
+  markChanged()
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('decks-change'))
+}
 
 export function listDecks(): SavedDeck[] {
   try {
@@ -27,57 +44,28 @@ export function getDeck(id: string): SavedDeck | undefined {
 }
 
 export function saveDeck(deck: Omit<SavedDeck, 'id' | 'updatedAt'> & { id?: string }): SavedDeck {
-  const full: SavedDeck = { ...deck, id: deck.id ?? Math.random().toString(36).slice(2, 10), updatedAt: new Date().toISOString() }
-  const all = listDecks().filter((d) => d.id !== full.id)
+  const now = new Date().toISOString()
+  const before = listDecks()
+  const prev = before.find((d) => d.id === deck.id)
+  const full: SavedDeck = { ...deck, id: deck.id ?? newId(), createdAt: deck.createdAt ?? prev?.updatedAt ?? now, updatedAt: now }
+  const all = before.filter((d) => d.id !== full.id)
   all.unshift(full)
   try {
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
     /* almacenamiento lleno o bloqueado */
   }
-  markChanged()
+  changed()
   return full
 }
 
 export function deleteDeck(id: string) {
   localStorage.setItem(KEY, JSON.stringify(listDecks().filter((d) => d.id !== id)))
-  markChanged()
+  changed()
 }
 
 export function savedDeckToText(d: SavedDeck): string {
   const counts = new Map<string, number>()
   for (const c of d.cards) counts.set(c, (counts.get(c) ?? 0) + 1)
-  return [`1 ${d.commanderName}`, '', ...[...counts].map(([n, q]) => `${q} ${n}`)].join('\n')
-}
-
-const BASIC = /^(Plains|Island|Swamp|Mountain|Forest|Wastes|Snow-Covered (Plains|Island|Swamp|Mountain|Forest))$/
-
-export interface SharedCard {
-  name: string
-  /** Mazos que la usan. */
-  decks: { id: string; name: string }[]
-  /** Copias que tienes en la colección. */
-  have: number
-  /** true si no tienes copias suficientes para todos esos mazos a la vez. */
-  short: boolean
-}
-
-/** Cartas (no básicas) que están en dos o más mazos a la vez. */
-export function sharedCards(decks: SavedDeck[], haveByName: (name: string) => number): SharedCard[] {
-  const uses = new Map<string, { id: string; name: string }[]>()
-  for (const d of decks) {
-    for (const n of new Set([d.commanderName, ...d.cards])) {
-      if (BASIC.test(n)) continue
-      const list = uses.get(n) ?? []
-      list.push({ id: d.id, name: d.name })
-      uses.set(n, list)
-    }
-  }
-  return [...uses]
-    .filter(([, ds]) => ds.length > 1)
-    .map(([name, ds]) => {
-      const have = haveByName(name)
-      return { name, decks: ds, have, short: have < ds.length }
-    })
-    .sort((a, b) => Number(b.short) - Number(a.short) || b.decks.length - a.decks.length || a.name.localeCompare(b.name))
+  return [`1 ${d.commanderName}`, ...(d.partnerName ? [`1 ${d.partnerName}`] : []), '', ...[...counts].map(([n, q]) => `${q} ${n}`)].join('\n')
 }
