@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { buildDeck } from '../lib/analysis'
 import { keyCardsToGet, recommendCommanders } from '../lib/recommend'
-import type { CardData, OwnedCard } from '../lib/types'
+import { useApp } from '../lib/app-data'
+import type { CardData } from '../lib/types'
 import { CardName, ColorPips, Price, ScoreBadge, Spinner } from '../components/CardBits'
+import { WishButton } from '../components/WishButton'
 import { artCrop } from '../components/Mana'
 
 type Rec = Awaited<ReturnType<typeof recommendCommanders>>
 type Key = Awaited<ReturnType<typeof keyCardsToGet>>
 
-export function RecommendationsPage({ owned }: { owned: OwnedCard[] }) {
+export function RecommendationsPage() {
+  const { owned } = useApp()
+  const [attempt, setAttempt] = useState(0)
   const [recs, setRecs] = useState<Rec | null>(null)
   const [keys, setKeys] = useState<Key | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -38,19 +42,24 @@ export function RecommendationsPage({ owned }: { owned: OwnedCard[] }) {
     return () => {
       alive = false
     }
-  }, [owned, bestOwned])
+  }, [owned, bestOwned, attempt])
 
   return (
     <section>
-      <h2>Ideas para tu colección</h2>
-      {error && <div className="alert error">{error}</div>}
+      <h1>Ideas para tu colección</h1>
+      {error && (
+        <div className="alert error" role="alert">
+          <span>{error}</span>
+          <button onClick={() => { setError(null); setAttempt((n) => n + 1) }}>Reintentar</button>
+        </div>
+      )}
 
-      <h3>Comandantes que no tienes y encajan con tu colección</h3>
+      <h2 className="sub">Comandantes que no tienes y encajan con tu colección</h2>
       <p className="muted">
         De los comandantes más jugados, los que más cartas tuyas aprovecharían. Solo tendrías que conseguir el
         comandante y unas pocas cartas.
       </p>
-      {!recs ? (
+      {error && !recs ? null : !recs ? (
         <Spinner text="Buscando entre los comandantes más jugados…" />
       ) : (
         <div className="cmd-grid">
@@ -65,37 +74,42 @@ export function RecommendationsPage({ owned }: { owned: OwnedCard[] }) {
                 </div>
                 <strong>{commander.name}</strong>
                 <span className="muted small">{deck.poolSize} cartas tuyas encajan</span>
+                {commander.artist && <span className="credit">Arte: {commander.artist}</span>}
               </div>
             </a>
           ))}
         </div>
       )}
 
-      <h3>Cartas clave que te conviene conseguir</h3>
+      <h2 className="sub">Cartas clave que te conviene conseguir</h2>
       <p className="muted">
         Cartas que te faltan y mejorarían varios de tus mejores mazos a la vez
         {bestOwned.length > 0 && ` (${bestOwned.map((c) => c.name).join(', ')} y los comandantes recomendados)`}.
       </p>
-      {!keys ? (
+      {error && !keys ? null : !keys ? (
         <Spinner text="Calculando…" />
       ) : (
-        <table className="cards">
+        <table className="cards stack">
           <thead>
             <tr>
               <th>Carta</th>
               <th>Mejora</th>
               <th className="num">Precio</th>
+              <th><span className="sr">Deseos</span></th>
             </tr>
           </thead>
           <tbody>
             {keys.map((k) => (
               <tr key={k.card.id}>
-                <td>
+                <td className="cell-main">
                   <CardName card={k.card} />
                 </td>
-                <td className="muted small">{k.for.join(', ')}</td>
-                <td>
+                <td className="muted small" data-label="Mejora">{k.for.join(', ')}</td>
+                <td className="num" data-label="Precio">
                   <Price card={k.card} />
+                </td>
+                <td className="row-actions">
+                  <WishButton card={k.card} />
                 </td>
               </tr>
             ))}

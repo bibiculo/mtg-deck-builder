@@ -31,6 +31,8 @@ export interface SavedCollection {
   entries: CollectionEntry[]
   fileName: string
   importedAt: string
+  /** Es la colección de ejemplo, no la tuya. */
+  demo?: boolean
 }
 
 export async function saveCollection(c: SavedCollection): Promise<void> {
@@ -74,7 +76,29 @@ export async function loadCards(): Promise<Map<string, CardData>> {
   })
 }
 
-/** Caché genérica de respuestas de APIs (búsquedas de Scryfall, páginas de EDHREC). */
+/** Precios de la actualización anterior, para saber qué ha subido o bajado desde entonces. */
+export interface PriceSnapshot {
+  date: string
+  prices: Record<string, [number | null, number | null]>
+}
+
+export async function savePriceSnapshot(s: PriceSnapshot): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction('kv', 'readwrite')
+  tx.objectStore('kv').put(s, 'prices-before')
+  await done(tx)
+}
+
+export async function loadPriceSnapshot(): Promise<PriceSnapshot | null> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('kv').objectStore('kv').get('prices-before')
+    req.onsuccess = () => resolve((req.result as PriceSnapshot) ?? null)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+/** Caché genérica de respuestas de APIs (búsquedas de Scryfall). */
 export async function getCachedQuery<T>(key: string, maxAgeMs: number): Promise<T | null> {
   if (typeof indexedDB === 'undefined') return null
   const db = await openDb()

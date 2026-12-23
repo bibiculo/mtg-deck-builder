@@ -15,12 +15,13 @@ import {
 } from '../lib/ai'
 import { saveDeck } from '../lib/decks'
 import { formatMoney } from '../lib/format'
-import type { CardData, OwnedCard } from '../lib/types'
+import { useApp } from '../lib/app-data'
 import { CardName, ColorPips, Price, ScoreBadge, Spinner } from '../components/CardBits'
 
 const ROLES: Role[] = ['ramp', 'draw', 'removal', 'wipe', 'other', 'land']
 
-export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned: OwnedCard[]; cards: Map<string, CardData>; initialCommanderId?: string; useEdhrec: boolean }) {
+export function AiPage({ initialCommanderId }: { initialCommanderId?: string }) {
+  const { owned, cards } = useApp()
   const [key, setKey] = useState(getApiKey())
   const [keyInput, setKeyInput] = useState('')
   const [wish, setWish] = useState('')
@@ -58,7 +59,7 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
   async function prepare(): Promise<AiDeckRequest> {
     if (!commander) throw new Error('Elige un comandante.')
     setBusy('Preparando tus cartas y buscando cartas que te faltan…')
-    const a = await analyzeCommander(commander, owned, { useEdhrec, limit: 60 })
+    const a = await analyzeCommander(commander, owned, { limit: 60 })
     const r: AiDeckRequest = { commander, pool: a.pool, buyable: a.missing.filter((m) => (m.card.priceEur ?? 0) <= budget), wish, budgetEur: budget }
     setRequest(r)
     return r
@@ -93,22 +94,25 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
 
   return (
     <section>
-      <h2>Crear un mazo con IA</h2>
+      <h1>Crear un mazo con IA</h1>
       <p className="muted">
-        Claude conoce tu colección: le pasamos tus cartas que encajan con el comandante y monta el mazo usando sobre todo
-        lo que ya tienes, con una lista corta de compras dentro de tu presupuesto.
+        Es opcional: la web monta y puntúa mazos sin IA. Aquí Claude te propone un mazo con tus cartas y una lista corta de compras.
+        La forma gratuita es copiar las instrucciones y pegarlas en claude.ai.
       </p>
 
-      <details className="panel" open={!key}>
-        <summary>{key ? 'IA conectada ✓ (cambiar clave)' : 'Conectar la IA (una sola vez)'}</summary>
-        <p>
-          Para que la web hable con Claude necesita una clave de la API de Anthropic. Se consigue en{' '}
-          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com</a> (cuenta
-          aparte de claude.ai, de pago por uso: cada mazo cuesta unos céntimos). La clave se guarda solo en este navegador.
-        </p>
+      <details className="panel">
+        <summary>{key ? 'Conectada con tu clave de pago (cambiar o borrar)' : 'Avanzado: conectarla con una clave de pago'}</summary>
+        <div className="alert warn">
+          <ul>
+            <li><strong>Cuesta dinero.</strong> Necesita una clave de la API de Anthropic, que se paga aparte de claude.ai según lo que uses. Pon un límite de gasto al crearla.</li>
+            <li><strong>La clave vive en este navegador.</strong> Quien use este ordenador, o una extensión maliciosa, podría leerla. No la pongas en un equipo compartido.</li>
+            <li>Tu lista de cartas se envía a Anthropic cada vez que pides un mazo. La clave no entra en tus copias de seguridad.</li>
+          </ul>
+        </div>
         <div className="actions">
-          <input type="password" placeholder="sk-ant-…" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
+          <input type="password" aria-label="Clave de la API de Anthropic" autoComplete="off" placeholder="sk-ant-…" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
           <button
+            disabled={!keyInput.trim()}
             onClick={() => {
               setApiKey(keyInput)
               setKey(getApiKey())
@@ -127,16 +131,16 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
               Borrar clave
             </button>
           )}
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Crear o anular claves en Anthropic ↗</a>
         </div>
-        <p className="muted small">Sin clave también funciona: copias unas instrucciones, las pegas en claude.ai y pegas aquí la respuesta.</p>
       </details>
 
-      <h3>1. ¿Qué mazo quieres?</h3>
-      <textarea rows={3} value={wish} onChange={(e) => setWish(e.target.value)} placeholder="Ej.: un mazo de dragones agresivo, algo con muchas fichas, un mazo para jugar con amigos sin combos…" />
+      <h2 className="sub">1. ¿Qué mazo quieres?</h2>
+      <textarea aria-label="Qué mazo quieres" rows={3} value={wish} onChange={(e) => setWish(e.target.value)} placeholder="Ej.: un mazo de dragones agresivo, algo con muchas fichas, un mazo para jugar con amigos sin combos…" />
       <div className="actions">
         <label>
           Presupuesto para comprar:{' '}
-          <input type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Number(e.target.value) || 0)} style={{ width: 80 }} /> €
+          <input type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Number(e.target.value) || 0)} className="short" /> €
         </label>
         {key ? (
           <button disabled={!wish.trim() || !!busy} onClick={() => run(async () => {
@@ -169,8 +173,8 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
         </div>
       )}
 
-      <h3>2. Comandante</h3>
-      <select value={commanderId} onChange={(e) => setCommanderId(e.target.value)}>
+      <h2 className="sub">2. Comandante</h2>
+      <select aria-label="Comandante" value={commanderId} onChange={(e) => setCommanderId(e.target.value)}>
         <option value="">Elige uno de tus comandantes…</option>
         {commander && !options.some((o) => o.card.id === commander.id) && <option value={commander.id}>{commander.name} (no lo tienes)</option>}
         {options.map((o) => (
@@ -180,10 +184,10 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
         ))}
       </select>
       <p className="muted small">
-        También puedes buscar cualquier comandante en <a href="#/comandantes">Comandantes</a> y pulsar «Crear con IA».
+        También puedes buscar cualquier comandante en <a href="#/">Comandantes</a> y pulsar «Crear con IA» en su ficha.
       </p>
 
-      <h3>3. Crear el mazo</h3>
+      <h2 className="sub">3. Crear el mazo</h2>
       <div className="actions">
         {key ? (
           <button disabled={!commander || !!busy} onClick={() => run(async () => {
@@ -207,7 +211,7 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
           <p className="muted small">
             Abre <a href="https://claude.ai/new" target="_blank" rel="noreferrer">claude.ai</a>, pega las instrucciones y copia aquí su respuesta:
           </p>
-          <textarea rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="Pega aquí la respuesta de Claude" />
+          <textarea aria-label="Respuesta de Claude" rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="Pega aquí la respuesta de Claude" />
           <button disabled={!pasted.trim()} onClick={() => setResult(parsePastedAnswer(request, pasted))}>
             Leer respuesta
           </button>
@@ -215,11 +219,11 @@ export function AiPage({ owned, cards, initialCommanderId, useEdhrec }: { owned:
       )}
 
       {busy && <Spinner text={busy} />}
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
 
       {result && request && (
         <div className="ai-result">
-          <h3>{result.deckName}</h3>
+          <h2 className="sub">{result.deckName}</h2>
           {result.strategy && <p>{result.strategy}</p>}
           {result.tips.length > 0 && (
             <ul>

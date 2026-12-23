@@ -3,6 +3,9 @@ export interface DecklistLine {
   quantity: number
   name: string
   section: 'commander' | 'main' | 'side'
+  setCode?: string
+  collectorNumber?: string
+  finish?: 'foil' | 'etched'
 }
 
 const SECTION_RE = /^(\/\/\s*)?(commanders?|comandantes?|deck|mainboard|main|sideboard|side|maybeboard|considering|tokens?)\s*:?\s*(\(\d+\))?$/i
@@ -28,6 +31,8 @@ export function parseDecklist(text: string): DecklistLine[] {
       rest = m[2]
     }
     let isCmdr = false
+    const print = rest.match(/\s[([]([A-Za-z0-9]{2,6})[)\]](?:\s+#?([\w★†-]*\d[\w★†-]*))?/)
+    const mark = rest.match(/\*([FE])\*/i)?.[1].toUpperCase()
     // Quitamos edición, número, foil y etiquetas: "Sol Ring (CMM) 400 *F* [Ramp] #tag ^Have^"
     rest = rest
       .replace(/\*CMDR\*/i, () => {
@@ -41,7 +46,7 @@ export function parseDecklist(text: string): DecklistLine[] {
       .replace(/\s+#\S+/g, '')
       .trim()
     if (!rest) continue
-    out.push({ quantity, name: rest.replace(/\s*\/\/\s*/, ' // '), section: isCmdr ? 'commander' : section })
+    out.push({ quantity, name: rest.replace(/\s*\/\/\s*/, ' // '), section: isCmdr ? 'commander' : section, ...(print && { setCode: print[1], ...(print[2] && { collectorNumber: print[2] }) }), ...(mark && { finish: mark === 'E' ? ('etched' as const) : ('foil' as const) }) })
   }
   return out
 }

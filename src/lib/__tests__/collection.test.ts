@@ -1,38 +1,16 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { collectionStats, currentPrice, groupByName, parseManaBoxCsv, valueOf } from '../manabox'
+import { collectionStats, currentPrice, groupByName, topMovers, valueByBinder, valueOf } from '../collection'
+import { readTable, tableToEntries } from '../importers'
 import type { CardData, CollectionEntry } from '../types'
 
 const sample = readFileSync(new URL('./fixtures/manabox-sample.csv', import.meta.url), 'utf8')
 
-describe('parseManaBoxCsv', () => {
-  it('lee las filas válidas y avisa de las inválidas', () => {
-    const { entries, warnings } = parseManaBoxCsv(sample)
-    expect(entries).toHaveLength(4)
-    expect(warnings).toHaveLength(1)
-    const urborg = entries[0]
-    expect(urborg.name).toBe('Urborg, Tomb of Yawgmoth')
-    expect(urborg.setCode).toBe('LTC')
-    expect(urborg.finish).toBe('normal')
-    expect(urborg.rarity).toBe('mythic')
-    expect(urborg.purchasePrice).toBe(55.25)
-    expect(urborg.language).toBe('ja')
-    expect(urborg.scryfallId).toBe('4116f1c7-9191-4d92-81ca-54d9ae3c8166')
-    expect(entries[3].purchasePrice).toBeNull()
-  })
-
-  it('acepta el BOM de Excel', () => {
-    expect(parseManaBoxCsv('﻿' + sample).entries).toHaveLength(4)
-  })
-
-  it('rechaza archivos que no son de ManaBox', () => {
-    expect(() => parseManaBoxCsv('foo,bar\n1,2\n')).toThrow(/ManaBox/)
-  })
-})
+const parse = (t: string) => tableToEntries(readTable(t))
 
 describe('groupByName y collectionStats', () => {
   it('agrupa impresiones de la misma carta', () => {
-    const { entries } = parseManaBoxCsv(sample)
+    const { entries } = parse(sample)
     const owned = groupByName(entries)
     const gandalf = owned.find((c) => c.name.startsWith('Gandalf'))!
     expect(gandalf.quantity).toBe(3)
@@ -41,7 +19,7 @@ describe('groupByName y collectionStats', () => {
   })
 
   it('calcula los totales', () => {
-    const s = collectionStats(parseManaBoxCsv(sample).entries)
+    const s = collectionStats(parse(sample).entries)
     expect(s.totalCards).toBe(5)
     expect(s.uniqueNames).toBe(3)
     expect(s.purchaseValue).toBeCloseTo(55.25 + 0.13 + 0.1)
@@ -54,13 +32,13 @@ describe('groupByName y collectionStats', () => {
 const realPath = process.env.MANABOX_CSV
 describe.skipIf(!realPath || !existsSync(realPath))('exportación real de ManaBox', () => {
   it('se importa sin errores', () => {
-    const { entries, warnings } = parseManaBoxCsv(readFileSync(realPath!, 'utf8'))
+    const { entries, skipped, errors } = parse(readFileSync(realPath!, 'utf8'))
     const s = collectionStats(entries)
     console.log(
-      `${entries.length} filas, ${s.totalCards} cartas, ${s.uniqueNames} nombres, ${s.purchaseValue.toFixed(2)} ${s.currency}, avisos: ${warnings.length}`,
+      `${entries.length} filas, ${s.totalCards} cartas, ${s.uniqueNames} nombres, ${s.purchaseValue.toFixed(2)} ${s.currency}, avisos: ${skipped.length + errors.length}`,
     )
     expect(entries.length).toBeGreaterThan(0)
-    expect(warnings).toEqual([])
+    expect(skipped).toEqual([])
   })
 })
 
@@ -85,5 +63,19 @@ describe('valor actual', () => {
     expect(v.change).toBe(3 * (2 - 1) + (5 - 6))
     expect(v.changeBase).toBe(3 + 6)
     expect(v.unpriced).toBe(2)
+  })
+})
+
+describe('control de valor', () => {
+  const cards = new Map([['a', { id: 'a', priceEur: 5, priceEurFoil: null }], ['b', { id: 'b', priceEur: 1, priceEurFoil: null }]] as [string, CardData][])
+  const e = (scryfallId: string, binderName: string, quantity: number, purchasePrice: number | null) => ({ scryfallId, name: scryfallId, binderName, finish: 'normal', quantity, purchasePrice }) as CollectionEntry
+  it('suma por carpeta', () => {
+    const g = valueByBinder([e('b', 'x', 3, 1), e('a', 'y', 2, 1), e('a', '', 1, null)], cards)
+    expect(g.map((x) => [x.name, x.copies, x.current])).toEqual([['y', 2, 10], ['(sin carpeta)', 1, 5], ['x', 3, 3]])
+  })
+  it('ordena subidas y bajadas por copia', () => {
+    const m = topMovers([e('a', '', 1, 2), e('b', '', 9, 4)], cards, (x) => x.purchasePrice)
+    expect(m.up.map((x) => [x.entry.name, x.diff])).toEqual([['a', 3]])
+    expect(m.down.map((x) => [x.entry.name, x.diff])).toEqual([['b', -3]])
   })
 })

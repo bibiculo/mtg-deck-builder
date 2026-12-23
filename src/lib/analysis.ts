@@ -1,4 +1,8 @@
+import { normName } from './names'
+import { getTargets, ROLE_TARGET, type RoleTargets } from './targets'
 import type { CardData, OwnedCard } from './types'
+
+export { normName, ROLE_TARGET }
 
 /* ------------------------------------------------------------------ */
 /* Roles: para qué sirve una carta dentro de un mazo de Commander.     */
@@ -13,15 +17,6 @@ export const ROLE_LABEL: Record<Role, string> = {
   removal: 'Removal',
   wipe: 'Barridos',
   other: 'Sinergia y amenazas',
-}
-
-/** Objetivos habituales para un mazo de Commander de 100 cartas. */
-export const ROLE_TARGET: Record<Exclude<Role, 'other'>, number> = {
-  land: 36,
-  ramp: 10,
-  draw: 10,
-  removal: 8,
-  wipe: 3,
 }
 
 const RE_WIPE =
@@ -137,17 +132,8 @@ export function commanderThemes(commander: CardData): Theme[] {
 
 export const isBasicLand = (c: CardData) => /Basic/.test(c.typeLine) && /Land/.test(c.typeLine)
 
-export const normName = (name: string) => name.split(' // ')[0].trim().toLowerCase()
-
 export function fitsIdentity(card: CardData, identity: string[]): boolean {
   return card.colorIdentity.every((c) => identity.includes(c))
-}
-
-/** Datos externos opcionales (EDHREC) sobre qué cartas se juegan con un comandante. */
-export interface CommanderInsight {
-  /** nombre normalizado → { inclusion 0..1, synergy -1..1 } */
-  cards: Map<string, { inclusion: number; synergy: number; category?: string }>
-  source: 'edhrec'
 }
 
 export interface ScoredCard {
@@ -184,7 +170,6 @@ export function matchesTheme(th: Theme, card: CardData): boolean {
 export function scoreCard(
   card: CardData,
   themes: Theme[],
-  insight?: CommanderInsight,
 ): { score: number; role: Role; reasons: string[] } {
   const role = roleOf(card)
   const reasons: string[] = []
@@ -197,16 +182,14 @@ export function scoreCard(
   }
   let score = Math.min(synergy, 2) * 1.5 + popularity(card)
   if (role !== 'other' && role !== 'land') score += 0.4
-  const ext = insight?.cards.get(normName(card.name))
-  if (ext) {
-    score += 1.5 + ext.inclusion * 1.5 + Math.max(0, ext.synergy) * 2
-    reasons.unshift(`EDHREC: en el ${Math.round(ext.inclusion * 100)}% de los mazos`)
-  }
   return { score, role, reasons }
 }
 
 export interface BuiltDeck {
   commander: CardData
+  /** Segundo comandante (compañero, trasfondo…), si lo hay. */
+  partner?: CardData
+  targets: RoleTargets
   themes: Theme[]
   /** Cartas no básicas elegidas (sin el comandante). */
   cards: ScoredCard[]
@@ -217,6 +200,8 @@ export interface BuiltDeck {
   missingSlots: number
   /** 0..100: cuánto se puede montar con lo que tienes. */
   buildScore: number
+  /** De dónde sale la puntuación: cartas (40), encaje (35) y roles (25). */
+  parts: { completeness: number; quality: number; roles: number }
   /** Cartas tuyas que encajan (identidad de color) aunque no entren en el mazo. */
   poolSize: number
 }
@@ -233,17 +218,17 @@ function maxNonbasicLands(identitySize: number) {
 export function scorePool(
   commander: CardData,
   owned: OwnedCard[],
-  insight?: CommanderInsight,
   themes: Theme[] = commanderThemes(commander),
+  commanders: CardData[] = [commander],
 ): ScoredCard[] {
-  const cmdName = normName(commander.name)
+  const cmdNames = new Set(commanders.map((c) => normName(c.name)))
   const pool: ScoredCard[] = []
   for (const o of owned) {
     const c = o.card
     if (!c || !c.commanderLegal || isBasicLand(c)) continue
-    if (normName(c.name) === cmdName) continue
+    if (cmdNames.has(normName(c.name))) continue
     if (!fitsIdentity(c, commander.colorIdentity)) continue
-    pool.push({ card: c, owned: o, ...scoreCard(c, themes, insight) })
+    pool.push({ card: c, owned: o, ...scoreCard(c, themes) })
   }
   return pool.sort((a, b) => b.score - a.score)
 }
@@ -266,15 +251,25 @@ export function basicsFor(identity: string[], cards: CardData[], count: number):
   return basics
 }
 
+/** Une a dos comandantes en uno solo para calcular identidad de color y temas. */
+export function pairCommanders(a: CardData, b: CardData): CardData {
+  return {
+    ...a,
+    colorIdentity: ['W', 'U', 'B', 'R', 'G'].filter((c) => a.colorIdentity.includes(c) || b.colorIdentity.includes(c)),
+    oracleText: `${a.oracleText}\n${b.oracleText}`,
+  }
+}
+
 /**
  * Monta un mazo de Commander con las cartas de tu colección:
  * primero cubre los roles básicos (rampa, robo, removal, barridos) y luego rellena con las de más puntuación.
  */
-export function buildDeck(commander: CardData, owned: OwnedCard[], insight?: CommanderInsight): BuiltDeck {
+export function buildDeck(first: CardData, owned: OwnedCard[], { partner, targets = getTargets() }: { partner?: CardData; targets?: RoleTargets } = {}): BuiltDeck {
+  const commander = partner ? pairCommanders(first, partner) : first
   const identity = commander.colorIdentity
   const themes = commanderThemes(commander)
 
-  const pool = scorePool(commander, owned, insight, themes)
+  const pool = scorePool(commander, owned, themes, [first, ...(partner ? [partner] : [])])
 
   const chosen = new Set<ScoredCard>()
   const roleCounts: Record<Role, number> = { land: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, other: 0 }
@@ -296,11 +291,11 @@ export function buildDeck(commander: CardData, owned: OwnedCard[], insight?: Com
     if (s.score >= 0.5 || (identity.length >= 2 && (producesTwo || anyColor)) || s.reasons.length > 0) take(s)
   }
 
-  const NONLAND_SLOTS = 99 - ROLE_TARGET.land
+  const NONLAND_SLOTS = (partner ? 98 : 99) - targets.land
   // Cupos por rol.
   for (const role of ['ramp', 'draw', 'removal', 'wipe'] as const) {
     for (const s of pool) {
-      if (roleCounts[role] >= ROLE_TARGET[role]) break
+      if (roleCounts[role] >= targets[role]) break
       if (s.role === role && !chosen.has(s)) take(s)
     }
   }
@@ -311,31 +306,35 @@ export function buildDeck(commander: CardData, owned: OwnedCard[], insight?: Com
   }
 
   // Básicas para completar las tierras.
-  const basics = basicsFor(identity, [...chosen].map((c) => c.card), Math.max(0, ROLE_TARGET.land - roleCounts.land))
+  const basics = basicsFor(identity, [...chosen].map((c) => c.card), Math.max(0, targets.land - roleCounts.land))
 
   const missingSlots = Math.max(0, NONLAND_SLOTS - nonlandCount)
   const picks = [...chosen].filter((s) => s.role !== 'land')
   const avg = picks.length ? picks.reduce((a, s) => a + s.score, 0) / picks.length : 0
   const roleSat =
-    (['ramp', 'draw', 'removal', 'wipe'] as const).reduce((a, r) => a + Math.min(1, roleCounts[r] / ROLE_TARGET[r]), 0) / 4
+    (['ramp', 'draw', 'removal', 'wipe'] as const).reduce((a, r) => a + (targets[r] ? Math.min(1, roleCounts[r] / targets[r]) : 1), 0) / 4
   const completeness = nonlandCount / NONLAND_SLOTS
-  const buildScore = Math.round(100 * (0.4 * completeness + 0.35 * Math.min(1, avg / 2.4) + 0.25 * roleSat))
+  const parts = { completeness: 40 * completeness, quality: 35 * Math.min(1, avg / 2.4), roles: 25 * roleSat }
+  const buildScore = Math.round(parts.completeness + parts.quality + parts.roles)
 
   return {
-    commander,
+    commander: first,
+    partner,
+    targets,
     themes,
     cards: [...chosen].sort((a, b) => (a.role === b.role ? b.score - a.score : a.role.localeCompare(b.role))),
     basics,
     roleCounts,
     missingSlots,
     buildScore,
+    parts,
     poolSize: pool.length,
   }
 }
 
 /** Lista en texto (Moxfield, Archidekt, ManaBox…). El comandante va en la primera línea, separado por una línea en blanco. */
 export function deckToText(deck: BuiltDeck): string {
-  const lines = [`1 ${deck.commander.name}`, '']
+  const lines = [`1 ${deck.commander.name}`, ...(deck.partner ? [`1 ${deck.partner.name}`] : []), '']
   for (const s of deck.cards) lines.push(`1 ${s.card.name}`)
   for (const [name, n] of Object.entries(deck.basics)) if (n > 0) lines.push(`${n} ${name}`)
   return lines.join('\n')

@@ -1,6 +1,5 @@
-import type { CollectionStats, ValueSummary } from '../lib/manabox'
+import type { CollectionStats, ValueSummary } from '../lib/collection'
 import { formatMoney } from '../lib/format'
-
 
 export function Change({ value, base }: { value: number; base: number }) {
   if (!base) return null
@@ -34,11 +33,11 @@ export function Stats({ stats, value, pricesAt, onRefresh, refreshing }: { stats
       {value && value.current > 0 ? (
         <div className="stat value">
           <span className="stat-value">{formatMoney(value.current)}</span>
-          <span className="stat-label">valor actual (Scryfall{pricesAt ? `, ${pricesAt}` : ''})</span>
+          <span className="stat-label">valor actual (Cardmarket vía Scryfall{pricesAt ? `, ${pricesAt}` : ''})</span>
           <Change value={value.change} base={value.changeBase} />
           <span className="stat-label">
-            pagaste {formatMoney(value.paid)} según ManaBox
-            {value.unpriced > 0 && ` · ${value.unpriced} copias sin precio`}
+            pagaste {formatMoney(value.paid)} por ellas
+            {value.unpriced > 0 && ` · ${value.unpriced === 1 ? '1 copia' : `${value.unpriced} copias`} sin precio`}
           </span>
           {onRefresh && (
             <button className="small" onClick={onRefresh} disabled={refreshing}>
@@ -49,7 +48,7 @@ export function Stats({ stats, value, pricesAt, onRefresh, refreshing }: { stats
       ) : (
         <div className="stat">
           <span className="stat-value">{formatMoney(stats.purchaseValue, stats.currency)}</span>
-          <span className="stat-label">precio de compra (ManaBox)</span>
+          <span className="stat-label">precio de compra</span>
         </div>
       )}
       <div className="stat binders">

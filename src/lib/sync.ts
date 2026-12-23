@@ -1,16 +1,19 @@
+import { reloadTargets } from './targets'
 import { loadCollection, saveCollection, type SavedCollection } from './storage'
 
 /**
  * Copia de seguridad de todo lo tuyo (colección, mazos, deseos e historial),
  * en un archivo o en un Gist secreto de tu cuenta de GitHub (gratis).
  */
-const LS_KEYS = ['saved-decks', 'wishlist', 'value-history', 'prices-at'] as const
+const LS_KEYS = ['saved-decks', 'wishlist', 'value-history', 'prices-at', 'role-targets'] as const
 
 export interface Backup {
   app: 'forja-de-mazos'
   version: 1
   savedAt: string
   collection: SavedCollection | null
+  /** Solo en copias traídas de la nube: cuándo se subió. */
+  remoteAt?: string
   local: Partial<Record<(typeof LS_KEYS)[number], string>>
 }
 
@@ -20,7 +23,9 @@ export async function makeBackup(): Promise<Backup> {
     const v = localStorage.getItem(k)
     if (v != null) local[k] = v
   }
-  return { app: 'forja-de-mazos', version: 1, savedAt: new Date().toISOString(), collection: await loadCollection(), local }
+  // La colección de ejemplo no se copia: solo lo que es tuyo.
+  const collection = await loadCollection()
+  return { app: 'forja-de-mazos', version: 1, savedAt: new Date().toISOString(), collection: collection?.demo ? null : collection, local }
 }
 
 export function isBackup(x: unknown): x is Backup {
@@ -33,7 +38,9 @@ export async function restoreBackup(b: Backup): Promise<SavedCollection | null> 
     const v = b.local[k]
     if (v != null) localStorage.setItem(k, v)
   }
+  reloadTargets()
   if (b.collection) await saveCollection(b.collection)
+  if (b.remoteAt) localStorage.setItem('gh-gist-seen', b.remoteAt)
   localStorage.setItem('sync-at', b.savedAt)
   localStorage.setItem('local-changed-at', b.savedAt)
   return b.collection
@@ -79,6 +86,7 @@ export function setToken(t: string) {
   else {
     localStorage.removeItem('gh-token')
     localStorage.removeItem('gh-gist-id')
+    localStorage.removeItem('gh-gist-seen')
   }
 }
 
@@ -122,13 +130,37 @@ export async function findGist(token: string, fetchImpl: typeof fetch = fetch): 
   return null
 }
 
-export async function uploadToGist(token: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+/** Otro dispositivo ha subido una copia que aquí no se ha visto: no se pisa sin preguntar. */
+export class CloudConflict extends Error {
+  readonly remoteAt: string
+  constructor(remoteAt: string) {
+    super('En la nube hay una copia más nueva, hecha desde otro dispositivo. No la he pisado.')
+    this.remoteAt = remoteAt
+  }
+}
+
+const isNewer = (g: GistInfo) => {
+  const seen = localStorage.getItem('gh-gist-seen')
+  if (seen) return g.updated_at > seen
+  // Conexiones anteriores a este control: comparamos con la última subida, con un minuto de margen.
+  return new Date(g.updated_at).getTime() - new Date(localStorage.getItem('sync-at') || 0).getTime() > 60_000
+}
+
+/** ¿Hay en la nube una copia que este navegador no conoce? */
+export async function newerInCloud(token: string, fetchImpl: typeof fetch = fetch): Promise<GistInfo | null> {
+  const g = await findGist(token, fetchImpl)
+  return g && isNewer(g) ? g : null
+}
+
+export async function uploadToGist(token: string, { force = false }: { force?: boolean } = {}, fetchImpl: typeof fetch = fetch): Promise<string> {
   const b = await makeBackup()
   const content = await pack(b)
   const existing = await findGist(token, fetchImpl)
+  if (existing && !force && isNewer(existing)) throw new CloudConflict(existing.updated_at)
   const body = JSON.stringify({ description: GIST_DESC, public: false, files: { [FILE]: { content } } })
   const g = (await gh(existing ? `/gists/${existing.id}` : '/gists', token, { method: existing ? 'PATCH' : 'POST', body }, fetchImpl)) as GistInfo
   localStorage.setItem('gh-gist-id', g.id)
+  localStorage.setItem('gh-gist-seen', g.updated_at)
   localStorage.setItem('sync-at', b.savedAt)
   return b.savedAt
 }
@@ -139,7 +171,8 @@ export async function downloadFromGist(token: string, fetchImpl: typeof fetch = 
   if (!g.files[FILE]?.content) g = (await gh(`/gists/${g.id}`, token, {}, fetchImpl)) as GistInfo
   const f = g.files[FILE]
   const text = f.truncated || !f.content ? await (await fetchImpl(f.raw_url)).text() : f.content
-  return unpack(text)
+  const b = await unpack(text)
+  return { ...b, remoteAt: g.updated_at }
 }
 
 /** ¿Hay cambios en este navegador sin subir? */

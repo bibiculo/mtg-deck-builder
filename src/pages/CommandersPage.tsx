@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import { buildDeck } from '../lib/analysis'
-import type { OwnedCard } from '../lib/types'
+import { useApp } from '../lib/app-data'
+import { count } from '../lib/format'
 import { ColorPips, ScoreBadge } from '../components/CardBits'
+import { COLOR_NAME } from '../lib/mana'
 import { artCrop } from '../components/Mana'
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'] as const
 
-export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
+export function CommandersPage() {
+  const { owned } = useApp()
   const [query, setQuery] = useState('')
   const [colors, setColors] = useState<string[]>([])
   const [limit, setLimit] = useState(48)
@@ -29,16 +32,17 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
     <section>
       <h2>Tus comandantes</h2>
       <p className="muted">
-        Tienes {ranked.length} cartas que pueden ser comandante. El porcentaje indica cuánto del mazo puedes montar ya
-        con tu colección.
+        Tienes {count(ranked.length, 'carta que puede', 'cartas que pueden')} ser comandante. El porcentaje suma cuántas cartas del mazo tienes ya, lo bien que encajan y si cubren rampa, robo, removal y barridos.
       </p>
       <div className="filters">
-        <input type="search" placeholder="Buscar comandante…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" aria-label="Buscar entre tus comandantes" placeholder="Buscar entre los tuyos…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="colors" title="Comandantes que incluyen estos colores">
           {COLORS.map((c) => (
             <button
               key={c}
               className={`pip pip-${c}${colors.includes(c) ? ' on' : ''}`}
+              aria-label={COLOR_NAME[c]}
+              aria-pressed={colors.includes(c)}
               onClick={() => setColors(colors.includes(c) ? colors.filter((x) => x !== c) : [...colors, c])}
             >
               {c}
@@ -58,8 +62,9 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
               <strong>{o.name}</strong>
               <span className="muted small">
                 {deck.poolSize} cartas tuyas encajan
-                {deck.missingSlots > 0 && ` · faltan ${deck.missingSlots} huecos`}
+                {deck.missingSlots > 0 && ` · faltan ${deck.missingSlots} por llenar`}
               </span>
+              {o.card!.artist && <span className="credit">Arte: {o.card!.artist}</span>}
               {deck.themes.length > 0 && (
                 <span className="themes">
                   {deck.themes.slice(0, 3).map((t) => (
@@ -78,7 +83,8 @@ export function CommandersPage({ owned }: { owned: OwnedCard[] }) {
           <button onClick={() => setLimit(limit + 48)}>Ver más ({filtered.length - limit} restantes)</button>
         </div>
       )}
-      {ranked.length === 0 && <p>No hemos encontrado comandantes en tu colección.</p>}
+      {ranked.length === 0 && <p>No hay criaturas legendarias en tu colección. Busca arriba cualquier comandante para ver qué te faltaría.</p>}
+      {ranked.length > 0 && filtered.length === 0 && <p className="muted">Ninguno de tus comandantes cumple esos filtros.</p>}
     </section>
   )
 }

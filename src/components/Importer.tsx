@@ -1,14 +1,9 @@
 import { useRef, useState } from 'react'
 
-interface Props {
-  onFile: (file: File) => void
-  busy?: boolean
-}
-
-export function Importer({ onFile, busy }: Props) {
+/** Zona para soltar o elegir el archivo de la colección. */
+export function Importer({ onFile, busy }: { onFile: (file: File) => void; busy?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-
   return (
     <div
       className={`dropzone${dragging ? ' dragging' : ''}`}
@@ -23,32 +18,25 @@ export function Importer({ onFile, busy }: Props) {
         const f = e.dataTransfer.files[0]
         if (f) onFile(f)
       }}
-      onClick={() => input.current?.click()}
-      role="button"
-      tabIndex={0}
     >
       <input
         ref={input}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,.txt,text/csv,text/plain"
         hidden
+        aria-label="Archivo de tu colección"
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (f) onFile(f)
           e.target.value = ''
         }}
       />
-      <p className="dropzone-title">{busy ? 'Leyendo archivo…' : 'Arrastra aquí tu CSV de ManaBox'}</p>
-      <p className="muted">o haz clic para elegirlo</p>
-      <details className="help" onClick={(e) => e.stopPropagation()}>
-        <summary>¿Cómo exporto mi colección desde ManaBox?</summary>
-        <ol>
-          <li>En ManaBox, ve a <b>Collection</b>.</li>
-          <li>Abre el menú (⋮) y elige <b>Export</b>.</li>
-          <li>Selecciona el formato <b>CSV</b> y guarda o comparte el archivo.</li>
-        </ol>
-        <p className="muted">El archivo se procesa en tu navegador; no se sube a ningún servidor.</p>
-      </details>
+      <p className="dropzone-title">{busy ? 'Leyendo archivo…' : 'Arrastra aquí el archivo de tu colección'}</p>
+      <p className="muted">ManaBox, Moxfield, Archidekt, Deckbox, TCGplayer o cualquier CSV</p>
+      <button className="primary" onClick={() => input.current?.click()} disabled={busy}>
+        Elegir archivo
+      </button>
+      <p className="muted small">Se procesa en tu navegador: no se sube a ningún servidor.</p>
     </div>
   )
 }
